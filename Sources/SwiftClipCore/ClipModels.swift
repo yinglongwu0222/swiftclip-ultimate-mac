@@ -140,6 +140,7 @@ public struct ClipItem: Identifiable, Codable, Hashable, Sendable {
     public var imageBlobHash: String?
     public var imageWidth: Int?
     public var imageHeight: Int?
+    public var ocrText: String?
     public var byteSize: Int
     public var filePaths: [String]
     public var colorHex: String?
@@ -164,6 +165,7 @@ public struct ClipItem: Identifiable, Codable, Hashable, Sendable {
         imageBlobHash: String? = nil,
         imageWidth: Int? = nil,
         imageHeight: Int? = nil,
+        ocrText: String? = nil,
         byteSize: Int = 0,
         filePaths: [String] = [],
         colorHex: String? = nil,
@@ -187,6 +189,7 @@ public struct ClipItem: Identifiable, Codable, Hashable, Sendable {
         self.imageBlobHash = imageBlobHash
         self.imageWidth = imageWidth
         self.imageHeight = imageHeight
+        self.ocrText = ocrText
         self.byteSize = byteSize
         self.filePaths = filePaths
         self.colorHex = colorHex
@@ -245,7 +248,11 @@ public struct ClipItem: Identifiable, Codable, Hashable, Sendable {
         case .file:
             return filePaths.first
         case .image:
-            return ByteCountFormatter.string(fromByteCount: Int64(byteSize), countStyle: .file)
+            let sizeStr = ByteCountFormatter.string(fromByteCount: Int64(byteSize), countStyle: .file)
+            if let ocr = ocrText?.trimmingCharacters(in: .whitespacesAndNewlines), !ocr.isEmpty {
+                return "\(sizeStr) · \(ContentClassifier.condensedPreview(ocr, maxLength: 60))"
+            }
+            return sizeStr
         case .link:
             if let raw = text?.trimmingCharacters(in: .whitespacesAndNewlines),
                let url = URL(string: raw),
@@ -291,6 +298,8 @@ public struct HotkeyConfig: Codable, Equatable, Hashable, Sendable {
 
     /// Default: ⇧⌘V (Shift + Command + V)
     public static let `default` = HotkeyConfig(keyCode: 9, modifiers: cmdFlag | shiftFlag)
+    /// Default Paste Queue Hotkey: ⌥⌘V (Option + Command + V)
+    public static let defaultQueuePaste = HotkeyConfig(keyCode: 9, modifiers: cmdFlag | optionFlag)
 
     public var keyCode: UInt32
     public var modifiers: UInt32
@@ -363,16 +372,26 @@ public struct ClipSettings: Codable, Equatable, Sendable {
     ]
 
     public var hotkey: HotkeyConfig
+    public var queuePasteHotkey: HotkeyConfig
     public var panelPosition: PanelPositionMode
     public var autoPasteEnabled: Bool
     public var pastePlainTextByDefault: Bool
     public var historyLimit: Int
+    /// Maximum uncurated storage quota in bytes (0 = unlimited). Favorites & categorized items are always exempt.
+    public var maxStorageBytes: Int64
+    /// Auto-expire uncurated items older than N days (0 = never). Favorites & categorized items are always exempt.
+    public var autoExpireDays: Int
+    /// Maximum local single-image capture size in bytes (default 50 MB).
+    public var maxCaptureImageBytes: Int
     public var ignoreConcealedContent: Bool
     public var ignoredBundleIDs: [String]
     public var iCloudSyncEnabled: Bool
     public var syncScope: SyncScope
+    /// Maximum synced image/blob size in bytes (0 = unlimited, default 25 MB).
     public var maxSyncBlobBytes: Int
     public var customSyncFolderPath: String?
+    public var enableImageOCR: Bool
+    public var expandSnippetTemplates: Bool
     public var languageMode: AppLanguageMode
     public var showPreviewPane: Bool
     public var showMenuBarIcon: Bool
@@ -380,36 +399,75 @@ public struct ClipSettings: Codable, Equatable, Sendable {
 
     public init(
         hotkey: HotkeyConfig = .default,
+        queuePasteHotkey: HotkeyConfig = .defaultQueuePaste,
         panelPosition: PanelPositionMode = .center,
         autoPasteEnabled: Bool = true,
         pastePlainTextByDefault: Bool = false,
         historyLimit: Int = 500,
+        maxStorageBytes: Int64 = 500 * 1024 * 1024,
+        autoExpireDays: Int = 0,
+        maxCaptureImageBytes: Int = 50 * 1024 * 1024,
         ignoreConcealedContent: Bool = true,
         ignoredBundleIDs: [String] = ClipSettings.defaultIgnoredBundleIDs,
         iCloudSyncEnabled: Bool = true,
         syncScope: SyncScope = .all,
-        maxSyncBlobBytes: Int = 5 * 1024 * 1024,
+        maxSyncBlobBytes: Int = 25 * 1024 * 1024,
         customSyncFolderPath: String? = nil,
+        enableImageOCR: Bool = true,
+        expandSnippetTemplates: Bool = true,
         languageMode: AppLanguageMode = .auto,
         showPreviewPane: Bool = true,
         showMenuBarIcon: Bool = true,
         launchAtLogin: Bool = false
     ) {
         self.hotkey = hotkey
+        self.queuePasteHotkey = queuePasteHotkey
         self.panelPosition = panelPosition
         self.autoPasteEnabled = autoPasteEnabled
         self.pastePlainTextByDefault = pastePlainTextByDefault
         self.historyLimit = historyLimit
+        self.maxStorageBytes = maxStorageBytes
+        self.autoExpireDays = autoExpireDays
+        self.maxCaptureImageBytes = maxCaptureImageBytes
         self.ignoreConcealedContent = ignoreConcealedContent
         self.ignoredBundleIDs = ignoredBundleIDs
         self.iCloudSyncEnabled = iCloudSyncEnabled
         self.syncScope = syncScope
         self.maxSyncBlobBytes = maxSyncBlobBytes
         self.customSyncFolderPath = customSyncFolderPath
+        self.enableImageOCR = enableImageOCR
+        self.expandSnippetTemplates = expandSnippetTemplates
         self.languageMode = languageMode
         self.showPreviewPane = showPreviewPane
         self.showMenuBarIcon = showMenuBarIcon
         self.launchAtLogin = launchAtLogin
+    }
+
+    // Backwards-compatible decoding so v1.0.0 settings.json upgrades seamlessly
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = ClipSettings()
+        self.hotkey = try c.decodeIfPresent(HotkeyConfig.self, forKey: .hotkey) ?? d.hotkey
+        self.queuePasteHotkey = try c.decodeIfPresent(HotkeyConfig.self, forKey: .queuePasteHotkey) ?? d.queuePasteHotkey
+        self.panelPosition = try c.decodeIfPresent(PanelPositionMode.self, forKey: .panelPosition) ?? d.panelPosition
+        self.autoPasteEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoPasteEnabled) ?? d.autoPasteEnabled
+        self.pastePlainTextByDefault = try c.decodeIfPresent(Bool.self, forKey: .pastePlainTextByDefault) ?? d.pastePlainTextByDefault
+        self.historyLimit = try c.decodeIfPresent(Int.self, forKey: .historyLimit) ?? d.historyLimit
+        self.maxStorageBytes = try c.decodeIfPresent(Int64.self, forKey: .maxStorageBytes) ?? d.maxStorageBytes
+        self.autoExpireDays = try c.decodeIfPresent(Int.self, forKey: .autoExpireDays) ?? d.autoExpireDays
+        self.maxCaptureImageBytes = try c.decodeIfPresent(Int.self, forKey: .maxCaptureImageBytes) ?? d.maxCaptureImageBytes
+        self.ignoreConcealedContent = try c.decodeIfPresent(Bool.self, forKey: .ignoreConcealedContent) ?? d.ignoreConcealedContent
+        self.ignoredBundleIDs = try c.decodeIfPresent([String].self, forKey: .ignoredBundleIDs) ?? d.ignoredBundleIDs
+        self.iCloudSyncEnabled = try c.decodeIfPresent(Bool.self, forKey: .iCloudSyncEnabled) ?? d.iCloudSyncEnabled
+        self.syncScope = try c.decodeIfPresent(SyncScope.self, forKey: .syncScope) ?? d.syncScope
+        self.maxSyncBlobBytes = try c.decodeIfPresent(Int.self, forKey: .maxSyncBlobBytes) ?? d.maxSyncBlobBytes
+        self.customSyncFolderPath = try c.decodeIfPresent(String.self, forKey: .customSyncFolderPath)
+        self.enableImageOCR = try c.decodeIfPresent(Bool.self, forKey: .enableImageOCR) ?? d.enableImageOCR
+        self.expandSnippetTemplates = try c.decodeIfPresent(Bool.self, forKey: .expandSnippetTemplates) ?? d.expandSnippetTemplates
+        self.languageMode = try c.decodeIfPresent(AppLanguageMode.self, forKey: .languageMode) ?? d.languageMode
+        self.showPreviewPane = try c.decodeIfPresent(Bool.self, forKey: .showPreviewPane) ?? d.showPreviewPane
+        self.showMenuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? d.showMenuBarIcon
+        self.launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? d.launchAtLogin
     }
 }
 

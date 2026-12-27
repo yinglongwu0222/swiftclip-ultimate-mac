@@ -45,7 +45,7 @@ public struct SettingsView: View {
                 .padding(20)
             }
         }
-        .frame(width: 520, height: 470)
+        .frame(width: 530, height: 520)
         .alert(l10n.clearHistory, isPresented: $showClearConfirm) {
             Button(l10n.cancel, role: .cancel) {}
             Button(l10n.delete, role: .destructive) {
@@ -125,7 +125,7 @@ public struct SettingsView: View {
                         ),
                         l10n: l10n,
                         onBeginRecording: {
-                            store.hotkeyManager.unregister()
+                            store.hotkeyManager.unregister(slot: .togglePanel)
                         },
                         onEndRecording: {
                             _ = store.registerConfiguredHotkey()
@@ -133,6 +133,31 @@ public struct SettingsView: View {
                     )
                     Button(l10n.hotkeyReset) {
                         store.updateSettings { $0.hotkey = .default }
+                    }
+                    .controlSize(.small)
+                }
+
+                Divider()
+
+                HStack {
+                    Text(l10n.queueHotkeyLabel)
+                        .font(.system(size: 12.5, weight: .medium))
+                    Spacer()
+                    HotkeyRecorderControl(
+                        config: Binding(
+                            get: { store.settings.queuePasteHotkey },
+                            set: { newConfig in store.updateSettings { $0.queuePasteHotkey = newConfig } }
+                        ),
+                        l10n: l10n,
+                        onBeginRecording: {
+                            store.hotkeyManager.unregister(slot: .pasteNextQueue)
+                        },
+                        onEndRecording: {
+                            _ = store.registerConfiguredHotkey()
+                        }
+                    )
+                    Button(l10n.hotkeyReset) {
+                        store.updateSettings { $0.queuePasteHotkey = .defaultQueuePaste }
                     }
                     .controlSize(.small)
                 }
@@ -194,6 +219,30 @@ public struct SettingsView: View {
                     get: { store.settings.launchAtLogin },
                     set: { val in store.updateSettings { $0.launchAtLogin = val } }
                 ))
+                Divider()
+                Toggle(isOn: Binding(
+                    get: { store.settings.enableImageOCR },
+                    set: { val in store.updateSettings { $0.enableImageOCR = val } }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l10n.ocrSectionLabel)
+                        Text(l10n.ocrSectionDesc)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Divider()
+                Toggle(isOn: Binding(
+                    get: { store.settings.expandSnippetTemplates },
+                    set: { val in store.updateSettings { $0.expandSnippetTemplates = val } }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l10n.templateToggleLabel)
+                        Text(l10n.templateToggleDesc)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
             .font(.system(size: 12.5))
         }
@@ -395,12 +444,14 @@ public struct SettingsView: View {
                         get: { store.settings.maxSyncBlobBytes },
                         set: { val in store.updateSettings { $0.maxSyncBlobBytes = val } }
                     )) {
-                        Text("2 MB").tag(2 * 1024 * 1024)
                         Text("5 MB").tag(5 * 1024 * 1024)
                         Text("10 MB").tag(10 * 1024 * 1024)
+                        Text("25 MB").tag(25 * 1024 * 1024)
+                        Text("50 MB").tag(50 * 1024 * 1024)
+                        Text(l10n.unlimitedLabel).tag(0)
                     }
                     .labelsHidden()
-                    .frame(width: 110)
+                    .frame(width: 120)
                 }
             }
 
@@ -476,22 +527,100 @@ public struct SettingsView: View {
                         Text("2000").tag(2000)
                     }
                     .labelsHidden()
-                    .frame(width: 96)
+                    .frame(width: 110)
                 }
 
                 Divider()
 
                 HStack {
-                    Text(l10n.storageUsageLabel)
-                        .font(.system(size: 12.5))
+                    Text(l10n.storageQuotaLabel)
+                        .font(.system(size: 12.5, weight: .medium))
                     Spacer()
-                    Text(ByteCountFormatter.string(fromByteCount: store.diskUsageBytes, countStyle: .file))
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                    Button(l10n.clearHistory, role: .destructive) {
-                        showClearConfirm = true
+                    Picker("", selection: Binding(
+                        get: { store.settings.maxStorageBytes },
+                        set: { val in store.updateSettings { $0.maxStorageBytes = val } }
+                    )) {
+                        Text("100 MB").tag(Int64(100 * 1024 * 1024))
+                        Text("250 MB").tag(Int64(250 * 1024 * 1024))
+                        Text("500 MB").tag(Int64(500 * 1024 * 1024))
+                        Text("1 GB").tag(Int64(1024 * 1024 * 1024))
+                        Text("2 GB").tag(Int64(2 * 1024 * 1024 * 1024))
+                        Text(l10n.unlimitedLabel).tag(Int64(0))
                     }
-                    .controlSize(.small)
+                    .labelsHidden()
+                    .frame(width: 110)
+                }
+
+                Divider()
+
+                HStack {
+                    Text(l10n.autoExpireLabel)
+                        .font(.system(size: 12.5, weight: .medium))
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { store.settings.autoExpireDays },
+                        set: { val in store.updateSettings { $0.autoExpireDays = val } }
+                    )) {
+                        Text(l10n.neverLabel).tag(0)
+                        Text("7 \(l10n.daysUnit)").tag(7)
+                        Text("30 \(l10n.daysUnit)").tag(30)
+                        Text("90 \(l10n.daysUnit)").tag(90)
+                    }
+                    .labelsHidden()
+                    .frame(width: 110)
+                }
+
+                Divider()
+
+                HStack {
+                    Text(l10n.maxCaptureImageSize)
+                        .font(.system(size: 12.5, weight: .medium))
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { store.settings.maxCaptureImageBytes },
+                        set: { val in store.updateSettings { $0.maxCaptureImageBytes = val } }
+                    )) {
+                        Text("10 MB").tag(10 * 1024 * 1024)
+                        Text("25 MB").tag(25 * 1024 * 1024)
+                        Text("50 MB").tag(50 * 1024 * 1024)
+                        Text("100 MB").tag(100 * 1024 * 1024)
+                        Text(l10n.unlimitedLabel).tag(0)
+                    }
+                    .labelsHidden()
+                    .frame(width: 110)
+                }
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(l10n.storageUsageLabel)
+                            .font(.system(size: 12.5, weight: .medium))
+                        Spacer()
+                        Text(ByteCountFormatter.string(fromByteCount: store.diskUsageBytes, countStyle: .file))
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 12) {
+                        Text("\(l10n.uncuratedCacheLabel): \(l10n.itemCountLabel(store.storageBreakdown.uncuratedCount)) · \(ByteCountFormatter.string(fromByteCount: store.storageBreakdown.uncuratedBytes, countStyle: .file))")
+                        Spacer()
+                        Text("\(l10n.protectedCuratedLabel): \(l10n.itemCountLabel(store.storageBreakdown.curatedCount)) · \(ByteCountFormatter.string(fromByteCount: store.storageBreakdown.curatedBytes, countStyle: .file))")
+                    }
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+
+                    HStack(spacing: 8) {
+                        Spacer()
+                        Button(l10n.runCleanupNow) {
+                            store.runAutoCleanupNow()
+                        }
+                        .controlSize(.small)
+
+                        Button(l10n.clearHistory, role: .destructive) {
+                            showClearConfirm = true
+                        }
+                        .controlSize(.small)
+                    }
                 }
             }
 

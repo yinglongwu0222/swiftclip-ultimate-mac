@@ -87,6 +87,10 @@ private struct SnippetEditorCard: View {
                         .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.8)
                 )
 
+            Text(l10n.templateHint)
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+
             // Category Selection
             VStack(alignment: .leading, spacing: 6) {
                 Text(l10n.categories)

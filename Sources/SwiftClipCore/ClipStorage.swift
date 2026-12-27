@@ -140,11 +140,45 @@ public final class ClipStorage: @unchecked Sendable {
 
     // MARK: - Deterministic Store Mutations (Pure Helpers)
 
+    public struct StorageBreakdown: Equatable, Sendable {
+        public let uncuratedBytes: Int64
+        public let curatedBytes: Int64
+        public let totalBytes: Int64
+        public let uncuratedCount: Int
+        public let curatedCount: Int
+    }
+
+    public static func storageBreakdown(for snapshot: ClipStoreSnapshot) -> StorageBreakdown {
+        var uncuratedBytes: Int64 = 0
+        var curatedBytes: Int64 = 0
+        var uncuratedCount = 0
+        var curatedCount = 0
+        for item in snapshot.items {
+            let size = Int64(max(0, item.byteSize))
+            if item.isCurated {
+                curatedBytes += size
+                curatedCount += 1
+            } else {
+                uncuratedBytes += size
+                uncuratedCount += 1
+            }
+        }
+        return StorageBreakdown(
+            uncuratedBytes: uncuratedBytes,
+            curatedBytes: curatedBytes,
+            totalBytes: uncuratedBytes + curatedBytes,
+            uncuratedCount: uncuratedCount,
+            curatedCount: curatedCount
+        )
+    }
+
     @discardableResult
     public static func upsertCapturedItem(
         _ newItem: ClipItem,
         into snapshot: inout ClipStoreSnapshot,
         historyLimit: Int,
+        maxStorageBytes: Int64 = 0,
+        autoExpireDays: Int = 0,
         now: Date = Date()
     ) -> ClipItem {
         // Deduplicate by contentHash: promote existing item while keeping favorite/category curation!
@@ -158,6 +192,7 @@ public final class ClipStorage: @unchecked Sendable {
             if existing.richDataBlobHash == nil { existing.richDataBlobHash = newItem.richDataBlobHash }
             if existing.htmlBlobHash == nil { existing.htmlBlobHash = newItem.htmlBlobHash }
             if existing.imageBlobHash == nil { existing.imageBlobHash = newItem.imageBlobHash }
+            if existing.ocrText == nil { existing.ocrText = newItem.ocrText }
             snapshot.items.remove(at: existingIdx)
             snapshot.items.insert(existing, at: 0)
             snapshot.deletedItemIDs.removeValue(forKey: existing.id)
@@ -169,17 +204,37 @@ public final class ClipStorage: @unchecked Sendable {
         inserted.updatedAt = now
         snapshot.items.insert(inserted, at: 0)
         snapshot.deletedItemIDs.removeValue(forKey: inserted.id)
-        pruneHistory(in: &snapshot, limit: historyLimit, now: now)
+        pruneHistory(
+            in: &snapshot,
+            limit: historyLimit,
+            maxStorageBytes: maxStorageBytes,
+            autoExpireDays: autoExpireDays,
+            now: now
+        )
         return inserted
     }
 
+    /// Triple-guard automatic cleanup:
+    /// 1. Count cap (`limit`)
+    /// 2. Storage byte quota (`maxStorageBytes`, 0 = unlimited)
+    /// 3. Age expiry (`autoExpireDays`, 0 = never)
+    /// Favorited (`isFavorite`) and Categorized (`!categoryIDs.isEmpty`) items are ALWAYS protected.
+    @discardableResult
     public static func pruneHistory(
         in snapshot: inout ClipStoreSnapshot,
         limit: Int,
+        maxStorageBytes: Int64 = 0,
+        autoExpireDays: Int = 0,
         now: Date = Date()
-    ) {
+    ) -> Int {
         let clampedLimit = max(20, limit)
+        let expiryCutoff: Date? = autoExpireDays > 0
+            ? now.addingTimeInterval(-Double(autoExpireDays) * 86_400.0)
+            : nil
+
         var uncuratedCount = 0
+        var uncuratedBytes: Int64 = 0
+        var evictedCount = 0
         var kept: [ClipItem] = []
         kept.reserveCapacity(snapshot.items.count)
 
@@ -187,16 +242,38 @@ public final class ClipStorage: @unchecked Sendable {
         for item in sorted {
             if item.isCurated {
                 kept.append(item)
-            } else {
-                uncuratedCount += 1
-                if uncuratedCount <= clampedLimit {
-                    kept.append(item)
-                } else {
-                    snapshot.deletedItemIDs[item.id] = now
-                }
+                continue
             }
+
+            // Rule 1: Time expiry (oldest uncurated items)
+            if let cutoff = expiryCutoff, item.lastUsedAt < cutoff {
+                snapshot.deletedItemIDs[item.id] = now
+                evictedCount += 1
+                continue
+            }
+
+            // Rule 2: Item count cap
+            let nextCount = uncuratedCount + 1
+            if nextCount > clampedLimit {
+                snapshot.deletedItemIDs[item.id] = now
+                evictedCount += 1
+                continue
+            }
+
+            // Rule 3: Storage quota cap (always allow the very newest single item so a fresh copy isn't dropped)
+            let itemSize = Int64(max(0, item.byteSize))
+            if maxStorageBytes > 0 && uncuratedCount > 0 && (uncuratedBytes + itemSize) > maxStorageBytes {
+                snapshot.deletedItemIDs[item.id] = now
+                evictedCount += 1
+                continue
+            }
+
+            uncuratedCount = nextCount
+            uncuratedBytes += itemSize
+            kept.append(item)
         }
         snapshot.items = kept
+        return evictedCount
     }
 
     public static func clearUncuratedHistory(

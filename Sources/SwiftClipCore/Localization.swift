@@ -114,6 +114,75 @@ public struct L10n: Equatable, Sendable {
     public var syncScopeAll: String { t("All History & Favorites", "全部历史与收藏") }
     public var syncScopeCurated: String { t("Favorites & Categorized Only", "仅同步收藏与已分类内容") }
     public var maxSyncImageSize: String { t("Max Synced Image Size", "单张同步图片上限") }
+    public var maxCaptureImageSize: String { t("Max Local Image Capture Size", "本地单张图片捕获上限") }
+    public var unlimitedLabel: String { t("Unlimited", "不限") }
+    public var neverLabel: String { t("Never", "永不过期") }
+
+    // MARK: - Smart Cleanup & Quota
+    public var storageQuotaLabel: String { t("Auto-Cleanup Storage Quota", "缓存容量自动清理上限") }
+    public var autoExpireLabel: String { t("Auto-Expire Uncurated History", "未收藏历史按时间自动过期") }
+    public var daysUnit: String { t("days", "天") }
+    public var uncuratedCacheLabel: String { t("Uncurated Cache", "未收藏缓存") }
+    public var protectedCuratedLabel: String { t("Protected Favorites & Categories", "受保护收藏与分类") }
+    public var runCleanupNow: String { t("Clean Up Now", "立即按规则清理") }
+
+    // MARK: - Apple Silicon OCR
+    public var ocrSectionLabel: String { t("On-Device Image OCR (Neural Engine)", "本机截图文字识别 (OCR)") }
+    public var ocrSectionDesc: String { t("Automatically indexes Chinese & English text inside copied screenshots for instant search & extraction.", "通过苹果芯片神经网络引擎自动识别截图中的中英文文字，支持直接搜索截图并一键提取文字。") }
+    public var copyOCRText: String { t("Copy OCR Text", "提取图中文字") }
+    public var ocrCopiedToast: String { t("Copied recognized text from image", "已提取并复制图片文字") }
+    public var ocrRecognizing: String { t("Recognizing text…", "正在识别文字…") }
+    public var ocrTextHeader: String { t("Recognized Text (OCR)", "识别到的文字 (OCR)") }
+
+    // MARK: - Smart Text Transforms
+    public var transformMenuTitle: String { t("Transform & Paste", "智能转换并粘贴") }
+    public func transformLabel(_ action: TextTransformAction) -> String {
+        switch action {
+        case .singleLine: return t("Join to Single Line", "合并为单行（去换行）")
+        case .trimWhitespace: return t("Trim Whitespace", "去除多余空格")
+        case .uppercase: return t("UPPERCASE", "全部大写 (UPPERCASE)")
+        case .lowercase: return t("lowercase", "全部小写 (lowercase)")
+        case .titleCase: return t("Title Case", "首字母大写 (Title Case)")
+        case .prettyJSON: return t("Format Pretty JSON", "格式化 JSON")
+        case .minifyJSON: return t("Minify JSON", "压缩单行 JSON")
+        case .deduplicateLines: return t("Remove Duplicate Lines", "按行去重")
+        case .urlDecode: return t("URL Decode", "URL 解码")
+        case .urlEncode: return t("URL Encode", "URL 编码")
+        }
+    }
+
+    // MARK: - Paste Queue (Sequential Stack)
+    public var queueTitle: String { t("Paste Queue", "连续粘贴队列") }
+    public var addToQueue: String { t("Add to Paste Queue", "加入顺序粘贴队列") }
+    public var removeFromQueue: String { t("Remove from Queue", "移出粘贴队列") }
+    public var clearQueue: String { t("Clear Queue", "清空队列") }
+    public var pasteNextInQueue: String { t("Paste Next in Queue", "粘贴队列下一项") }
+    public var queueHotkeyLabel: String { t("Paste Queue Shortcut", "顺序粘贴队列快捷键") }
+    public var autoQueueMode: String { t("Auto-Queue Copies", "自动连续入队模式") }
+    public var queueEmptyToast: String { t("Paste queue is empty", "粘贴队列已为空") }
+    public func queueCountPill(_ count: Int) -> String {
+        isChinese ? "队列 \(count) 项" : "Queue: \(count)"
+    }
+    public func queueEnqueuedToast(_ count: Int) -> String {
+        isChinese ? "已加入粘贴队列（共 \(count) 项）" : "Added to Paste Queue (\(count) queued)"
+    }
+    public func queuePastedRemainingToast(_ remaining: Int) -> String {
+        if remaining == 0 {
+            return t("Paste Queue complete", "队列全部粘贴完成")
+        }
+        return isChinese ? "队列剩余 \(remaining) 项" : "\(remaining) left in Paste Queue"
+    }
+
+    // MARK: - Dynamic Snippet Templates
+    public var templateToggleLabel: String { t("Expand Dynamic Snippet Variables", "启用动态模板变量展开") }
+    public var templateToggleDesc: String { t("Auto-replaces {{date}}, {{time}}, {{datetime}}, {{weekday}}, {{uuid}} when pasting snippets.", "粘贴常用片段时自动替换为实时日期与时间：{{date}}、{{time}}、{{datetime}}、{{weekday}}、{{uuid}}。") }
+    public var templateBadge: String { t("Template", "动态模板") }
+    public var templateHint: String { t("Supports {{date}} {{time}} {{datetime}} {{weekday}} {{uuid}}", "支持变量：{{date}} {{time}} {{datetime}} {{weekday}} {{uuid}}") }
+
+    // MARK: - Type Filter
+    public var typeFilterAll: String { t("All Types", "全部类型") }
+    public var hintQueue: String { t("Queue", "入队") }
+    public var hintTransform: String { t("Transform", "转换") }
 
     // MARK: - Settings Tabs & Options
     public var tabGeneral: String { t("General", "通用") }

@@ -20,13 +20,27 @@ public enum PasteController {
     }
 
     @discardableResult
+    public static func writePlainTextToPasteboard(_ text: String) -> Int {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+        return pb.changeCount
+    }
+
+    @discardableResult
     public static func writeToPasteboard(
         item: ClipItem,
         storage: ClipStorage,
-        asPlainText: Bool
+        asPlainText: Bool,
+        textOverride: String? = nil
     ) -> Int {
         let pb = NSPasteboard.general
         pb.clearContents()
+
+        if let textOverride {
+            pb.setString(textOverride, forType: .string)
+            return pb.changeCount
+        }
 
         switch item.kind {
         case .image:

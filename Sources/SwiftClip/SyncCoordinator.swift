@@ -107,7 +107,9 @@ public final class SyncCoordinator: @unchecked Sendable {
                 syncDirectory: syncDir,
                 scope: settings.syncScope,
                 maxBlobBytes: settings.maxSyncBlobBytes,
-                historyLimit: settings.historyLimit
+                historyLimit: settings.historyLimit,
+                maxStorageBytes: settings.maxStorageBytes,
+                autoExpireDays: settings.autoExpireDays
             )
             let syncedAt = Date()
             DispatchQueue.main.async {

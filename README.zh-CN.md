@@ -12,7 +12,7 @@
 
 <br />
 
-[![下载 DMG](https://img.shields.io/badge/⚡_下载_macOS_DMG-v1.0.0-0a84ff?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest)
+[![下载 DMG](https://img.shields.io/badge/⚡_下载_macOS_DMG-v1.1.0-0a84ff?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest)
 &nbsp;
 [![适用平台](https://img.shields.io/badge/Apple_Silicon-macOS_14%2B-0f172a?style=for-the-badge)](#)
 &nbsp;
@@ -55,7 +55,7 @@
 适用于 **Apple Silicon Mac**（M1 / M2 / M3 / M4 及以上），系统要求 **macOS 14 Sonoma 或更高版本**。
 
 ### 方式一：下载 DMG 直接安装 *（推荐）*
-1. 前往 [GitHub Releases](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest) 下载 `SwiftClip-1.0.0-arm64.dmg`。
+1. 前往 [GitHub Releases](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest) 下载 `SwiftClip-1.1.0-arm64.dmg`。
 2. 打开 DMG，将 **SwiftClip** 拖入 **应用程序（Applications）**。
 3. 启动 **SwiftClip**，图标会安静常驻在右上角菜单栏（不占程序坞）。
 4. 在任意应用中按下 **`⇧⌘V`** 即可瞬间呼出剪贴板浮窗。
@@ -86,6 +86,12 @@ open /Applications/SwiftClip.app
   - **已收藏**与**已分类**内容永久受保护，不受历史记录上限清理影响。
 - **自定义常用片段（`⌘N`）**：随时手动录入高频复用内容（常用邮箱、收货地址、开票抬头、常用命令、AI 提示词），直接归类收藏。
 - **毫秒级中英模糊搜索**：支持多关键词组合搜索（如 `工作 发票`、`github api`）、字母子序列模糊匹配，同时检索标题、正文、文件名、来源应用与分类名；完整兼容中文拼音输入法组合态，打字选词绝不误触粘贴。
+- **本机 Apple Silicon 截图文字识别（OCR · `⌘R`）**：调用苹果芯片神经网络引擎在后台全离线自动识别截图中英文字（`Vision` 框架），可**直接输入截图里的文字搜索历史截图**，并在预览栏一键提取图中文字。
+- **顺序连续粘贴队列（`⌘J` 入队 · `⌥⌘V` 逐条粘贴）**：适合填表/搬运多条数据 —— 选中条目按 `⌘J` 入队（或开启「自动连续入队模式」连续复制），切到目标软件连续按 `⌥⌘V` 即按 FIFO 顺序依次贴出。
+- **智能文本一键转换粘贴**：对任意文本支持一键**合并单行（修复 PDF 断行）**、**JSON 格式化/压缩**、**大小写切换**、**按行去重**、**URL 编解码**后直接粘贴。
+- **动态片段模板变量**：常用片段支持 `{{date}}`、`{{time}}`、`{{datetime}}`、`{{weekday}}`、`{{uuid}}`，粘贴瞬间自动展开为实时日期时间。
+- **三重智能自动清理 & 5K 视网膜大图上限**：按**条数上限**（默认 500 条，可选 100–2000 条）、**缓存容量上限**（默认 500 MB，可选 100 MB–2 GB / 不限）及可选**保留天数**（7/30/90 天/永不）自动清理最旧的未收藏记录并回收孤儿图片缓存 —— **所有收藏（★）和已分类条目永久受保护，绝不自动删除**。本地大图捕获提升至默认 **50 MB（支持 100 MB / 不限）**，iCloud 同步单图上限提升至默认 **25 MB（支持 50 MB / 不限）**，5K 视网膜整屏截图毫无压力。
+- **快捷类型筛选指令**：搜索框内直接输入 `/img`、`/link`、`/color`、`/file`、`/text`（或点击筛选图标）即可瞬间只看截图、链接、颜色或文件。
 - **隐私保护**：自动跳过 `org.nspasteboard.ConcealedType` / `TransientType` 等密码管理器受保护内容，并支持自定义忽略应用列表（默认屏蔽 Apple 密码、钥匙串访问、1Password、Bitwarden、KeePassXC 等）。
 - **跟随系统语言 & 开机自启**：默认跟随 macOS 系统语言自动呈现**简体中文 / English**，也可在设置中一键即时切换；支持原生 `SMAppService` 开机自启。
 
@@ -106,7 +112,10 @@ open /Applications/SwiftClip.app
 | **`⌘C`** | 仅复制到系统剪贴板（不自动触发粘贴） |
 | **`Tab` / `⇧Tab`** *（或 `⌘←`/`⌘→`）* | 极速循环切换分类（全部 → 收藏 → 工作 → 生活 → 个人 → …） |
 | **`⌘F`** | 一键收藏 / 取消收藏当前选中内容 |
-| **`⌘N`** | 新建一条常用自定义片段 |
+| **`⌘J`** | 加入 / 移出**连续顺序粘贴队列** |
+| **`⌥⌘V`** *（全局快捷键，可自定义）* | 在任意软件内按顺序弹出并粘贴队列下一项 |
+| **`⌘R`** | 一键提取并复制选中截图的 **OCR 识别文字** |
+| **`⌘N`** | 新建一条常用自定义片段（支持 `{{date}}`、`{{time}}` 等动态变量） |
 | **`⌘E`** | 编辑当前条目的标题、正文或所属分类 |
 | **`⌘O`** | 打开选中链接 / 在访达中定位选中文件 |
 | **`⌘I`** | 显示或隐藏右侧详情预览栏 |

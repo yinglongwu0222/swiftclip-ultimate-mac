@@ -11,13 +11,15 @@ Sources/
 │   ├── ContentClassifier.swift  # SHA-256 hashing, URL/HEX/RGB detection, sensitive pasteboard type guard
 │   ├── FuzzySearchEngine.swift  # Multi-token, CJK-ready, subsequence fuzzy scoring (< 1 ms for 1k items)
 │   ├── Localization.swift       # Live EN / 简体中文 dictionary following macOS preferredLanguages
-│   ├── ClipStorage.swift        # Atomic JSON store + content-addressed blobs/ + orphan blob GC
+│   ├── ClipStorage.swift        # Atomic JSON store + content-addressed blobs/ + triple auto-cleanup + orphan blob GC
+│   ├── TextTransforms.swift     # Instant text transforms (JSON, single-line, dedupe, URL) & dynamic {{date}} templates
 │   └── ICloudSyncEngine.swift   # Conflict-free per-item iCloud Drive sync with NSFileCoordinator & CRDT merge
 └── SwiftClip/
     ├── SwiftClipApp.swift       # @main NSApplicationDelegate, LSUIElement Menu Bar item & Settings window
-    ├── AppStore.swift           # @MainActor state store coordinating monitor, hotkeys, sync & SMAppService
+    ├── AppStore.swift           # @MainActor state store coordinating monitor, hotkeys, Paste Queue, OCR & sync
     ├── ClipboardMonitor.swift   # Low-power 250ms changeCount watcher + background image/blob encoding
-    ├── GlobalHotkeyManager.swift# Permission-free Carbon RegisterEventHotKey listener
+    ├── GlobalHotkeyManager.swift# Permission-free multi-slot Carbon RegisterEventHotKey listener (⇧⌘V & ⌥⌘V)
+    ├── ImageOCREngine.swift     # On-device Apple Silicon Vision VNRecognizeTextRequest (zh-Hans/zh-Hant/en-US)
     ├── PasteController.swift    # Pasteboard writer, suppression sync, Accessibility CGEvent ⌘V synthesis
     ├── SyncCoordinator.swift    # Serial sync queue, FSEvent directory watchers, debounced push/pull
     ├── ImageThumbnailCache.swift# Concurrent ImageIO CGImageSource thumbnail downsampler + NSCache

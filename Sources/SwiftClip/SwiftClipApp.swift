@@ -128,6 +128,25 @@ public final class SwiftClipAppDelegate: NSObject, NSApplicationDelegate, NSMenu
         snippetItem.target = self
         menu.addItem(snippetItem)
 
+        let autoQueueItem = NSMenuItem(
+            title: "\(l10n.autoQueueMode)\(store.pasteQueueIDs.isEmpty ? "" : " (\(store.pasteQueueIDs.count))")",
+            action: #selector(menuToggleAutoQueue),
+            keyEquivalent: ""
+        )
+        autoQueueItem.state = store.isAutoQueueEnabled ? .on : .off
+        autoQueueItem.target = self
+        menu.addItem(autoQueueItem)
+
+        if !store.pasteQueueIDs.isEmpty {
+            let pasteNextItem = NSMenuItem(
+                title: "\(l10n.pasteNextInQueue)  (\(store.settings.queuePasteHotkey.displayString))",
+                action: #selector(menuPasteNextQueue),
+                keyEquivalent: ""
+            )
+            pasteNextItem.target = self
+            menu.addItem(pasteNextItem)
+        }
+
         menu.addItem(.separator())
 
         let pauseItem = NSMenuItem(
@@ -190,6 +209,14 @@ public final class SwiftClipAppDelegate: NSObject, NSApplicationDelegate, NSMenu
 
     @objc private func menuTogglePause() {
         store.isMonitoringPaused.toggle()
+    }
+
+    @objc private func menuToggleAutoQueue() {
+        store.isAutoQueueEnabled.toggle()
+    }
+
+    @objc private func menuPasteNextQueue() {
+        store.pasteNextInQueue()
     }
 
     @objc private func menuSyncNow() {

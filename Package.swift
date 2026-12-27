@@ -32,7 +32,8 @@ let package = Package(
                 .linkedFramework("CoreGraphics"),
                 .linkedFramework("CryptoKit"),
                 .linkedFramework("ServiceManagement"),
-                .linkedFramework("UniformTypeIdentifiers")
+                .linkedFramework("UniformTypeIdentifiers"),
+                .linkedFramework("Vision")
             ]
         ),
         .testTarget(

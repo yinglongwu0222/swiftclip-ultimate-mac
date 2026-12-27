@@ -85,9 +85,10 @@ public struct ClipboardPanelView: View {
                 .font(.system(size: 14.5, weight: .regular))
                 .focused($isSearchFocused)
 
-            if !store.searchQuery.isEmpty {
+            if !store.searchQuery.isEmpty || store.selectedKindFilter != nil {
                 Button {
                     store.searchQuery = ""
+                    store.selectedKindFilter = nil
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 13))
@@ -95,6 +96,64 @@ public struct ClipboardPanelView: View {
                 }
                 .buttonStyle(.plain)
             }
+
+            // Paste Queue Active Badge
+            if !store.pasteQueueIDs.isEmpty || store.isAutoQueueEnabled {
+                Menu {
+                    Button("\(l10n.pasteNextInQueue) (\(store.settings.queuePasteHotkey.displayString))") {
+                        store.pasteNextInQueue()
+                    }
+                    .disabled(store.pasteQueueIDs.isEmpty)
+                    Toggle(l10n.autoQueueMode, isOn: $store.isAutoQueueEnabled)
+                    Divider()
+                    Button(l10n.clearQueue, role: .destructive) {
+                        store.clearQueue()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "list.number")
+                            .font(.system(size: 10, weight: .bold))
+                        Text(l10n.queueCountPill(store.pasteQueueIDs.count))
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7.5)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Color(nsColor: .systemIndigo)))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("\(l10n.queueTitle) · \(store.settings.queuePasteHotkey.displayString)")
+            }
+
+            // Compact Content-Type Filter Menu
+            Menu {
+                Button {
+                    store.selectedKindFilter = nil
+                } label: {
+                    Text(store.selectedKindFilter == nil ? "✓ \(l10n.typeFilterAll)" : l10n.typeFilterAll)
+                }
+                Divider()
+                ForEach([ClipKind.text, .image, .link, .color, .file], id: \.self) { kind in
+                    Button {
+                        store.selectedKindFilter = kind
+                    } label: {
+                        let active = store.selectedKindFilter == kind
+                        Text(active ? "✓ \(l10n.kindLabel(kind))" : l10n.kindLabel(kind))
+                    }
+                }
+                Divider()
+                Toggle(l10n.autoQueueMode, isOn: $store.isAutoQueueEnabled)
+            } label: {
+                Image(systemName: store.selectedKindFilter == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(store.selectedKindFilter == nil ? Color.secondary : Color.accentColor)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(Color.primary.opacity(store.selectedKindFilter == nil ? 0.05 : 0.12)))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help(l10n.typeFilterAll)
 
             Text(l10n.itemCountLabel(store.filteredItems.count))
                 .font(.system(size: 11, weight: .medium))
@@ -296,6 +355,7 @@ public struct ClipboardPanelView: View {
                             ClipRowView(
                                 item: item,
                                 index: index,
+                                queuePosition: store.queuePosition(for: item.id),
                                 isSelected: store.selectedItem?.id == item.id,
                                 isHovered: hoveredItemID == item.id,
                                 categories: item.categoryIDs.compactMap { store.categoriesByID[$0] },
@@ -350,6 +410,26 @@ public struct ClipboardPanelView: View {
         }
         Button(l10n.copyOnly) {
             store.activateItem(item, forcePlainText: false, copyOnly: true)
+        }
+        Button(store.queuePosition(for: item.id) == nil ? "\(l10n.addToQueue) (⌘J)" : l10n.removeFromQueue) {
+            store.toggleQueueMembership(itemID: item.id)
+        }
+        if item.kind == .image {
+            Button("\(l10n.copyOCRText) (⌘R)") {
+                store.copyOCRText(for: item, autoPaste: false)
+            }
+        }
+        if let rawText = item.text, !rawText.isEmpty, item.kind != .image && item.kind != .file {
+            Menu(l10n.transformMenuTitle) {
+                let isJSON = TextTransformEngine.looksLikeJSON(rawText)
+                ForEach(TextTransformAction.allCases) { action in
+                    if (action != .prettyJSON && action != .minifyJSON) || isJSON {
+                        Button(l10n.transformLabel(action)) {
+                            store.pasteTransformed(item: item, action: action)
+                        }
+                    }
+                }
+            }
         }
         Divider()
         Button(item.isFavorite ? l10n.unfavorite : l10n.favorite) {
@@ -448,6 +528,10 @@ public struct ClipboardPanelView: View {
             }
             if store.settings.showPreviewPane {
                 HStack(spacing: 4) {
+                    KeyCapBadge("⌘J")
+                    Text(l10n.hintQueue)
+                }
+                HStack(spacing: 4) {
                     KeyCapBadge("⌘1–9")
                     Text(l10n.hintQuickPaste)
                 }
@@ -534,6 +618,7 @@ private struct CategoryPill: View {
 private struct ClipRowView: View {
     let item: ClipItem
     let index: Int
+    let queuePosition: Int?
     let isSelected: Bool
     let isHovered: Bool
     let categories: [ClipCategory]
@@ -613,6 +698,14 @@ private struct ClipRowView: View {
                 }
             } else {
                 HStack(spacing: 5) {
+                    if let qPos = queuePosition {
+                        Text("#\(qPos)")
+                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(Color(nsColor: .systemIndigo)))
+                    }
                     if item.isFavorite {
                         Image(systemName: "star.fill")
                             .font(.system(size: 10.5))
@@ -778,6 +871,28 @@ private struct PreviewInspectorPane: View {
                         .buttonStyle(.plain)
 
                         if item.kind != .image && item.kind != .file {
+                            if let rawText = item.text, !rawText.isEmpty {
+                                Menu {
+                                    let isJSON = TextTransformEngine.looksLikeJSON(rawText)
+                                    ForEach(TextTransformAction.allCases) { action in
+                                        if (action != .prettyJSON && action != .minifyJSON) || isJSON {
+                                            Button(l10n.transformLabel(action)) {
+                                                store.pasteTransformed(item: item, action: action)
+                                            }
+                                        }
+                                    }
+                                } label: {
+                                    Image(systemName: "wand.and.stars")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 24, height: 24)
+                                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
+                                }
+                                .menuStyle(.borderlessButton)
+                                .fixedSize()
+                                .help(l10n.transformMenuTitle)
+                            }
+
                             Button {
                                 store.activeModal = .editItem(item)
                             } label: {
@@ -790,6 +905,37 @@ private struct PreviewInspectorPane: View {
                             .buttonStyle(.plain)
                             .help(l10n.editItem)
                         }
+
+                        if item.kind == .image {
+                            Button {
+                                store.copyOCRText(for: item, autoPaste: false)
+                            } label: {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "text.viewfinder")
+                                        .font(.system(size: 10.5, weight: .medium))
+                                    Text("OCR")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                }
+                                .foregroundStyle(item.ocrText != nil ? Color.accentColor : Color.secondary)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 4)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
+                            }
+                            .buttonStyle(.plain)
+                            .help("\(l10n.copyOCRText) (⌘R)")
+                        }
+
+                        Button {
+                            store.toggleQueueMembership(itemID: item.id)
+                        } label: {
+                            Image(systemName: store.queuePosition(for: item.id) != nil ? "list.number.rtl" : "text.badge.plus")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(store.queuePosition(for: item.id) != nil ? Color(nsColor: .systemIndigo) : Color.secondary)
+                                .frame(width: 24, height: 24)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
+                        }
+                        .buttonStyle(.plain)
+                        .help("\(l10n.addToQueue) (⌘J)")
 
                         if item.kind == .link || item.kind == .file {
                             Button {
@@ -870,9 +1016,49 @@ private struct PreviewInspectorPane: View {
                         .controlSize(.small)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+
+                if let ocr = item.ocrText?.trimmingCharacters(in: .whitespacesAndNewlines), !ocr.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack {
+                            Image(systemName: "text.viewfinder")
+                                .font(.system(size: 9.5, weight: .semibold))
+                            Text(l10n.ocrTextHeader)
+                                .font(.system(size: 10, weight: .semibold))
+                            Spacer()
+                            Button(l10n.copyOnly) {
+                                store.copyOCRText(for: item, autoPaste: false)
+                            }
+                            .font(.system(size: 10, weight: .medium))
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Color.accentColor)
+                        }
+                        .foregroundStyle(.secondary)
+
+                        ScrollView {
+                            Text(ocr)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.primary)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxHeight: 68)
+                    }
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
+                } else if store.ocrInFlightIDs.contains(item.id) {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini)
+                        Text(l10n.ocrRecognizing)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(12)
+            .onAppear {
+                store.scheduleOCRIfNeeded(for: item)
+            }
 
         case .color:
             let parsed = item.colorHex.flatMap { ContentClassifier.parseColor($0) }
@@ -939,6 +1125,18 @@ private struct PreviewInspectorPane: View {
                     }
 
                     let bodyText = item.text ?? ""
+                    if store.settings.expandSnippetTemplates && SnippetTemplateEngine.containsTemplateTokens(bodyText) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(l10n.templateBadge)
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                        .foregroundStyle(Color(nsColor: .systemIndigo))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(Capsule().fill(Color(nsColor: .systemIndigo).opacity(0.12)))
+                    }
                     let looksLikeCode = bodyText.contains("{") || bodyText.contains("func ") || bodyText.contains("import ") || bodyText.contains("SELECT ") || bodyText.hasPrefix("http")
                     Text(bodyText)
                         .font(looksLikeCode ? .system(size: 12, design: .monospaced) : .system(size: 12.5))

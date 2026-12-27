@@ -43,12 +43,19 @@ public final class AppStore: ObservableObject {
     @Published public var selectedFilter: CategoryFilter = .all {
         didSet { recomputeFilteredItems(keepSelectionIfPresent: false) }
     }
+    @Published public var selectedKindFilter: ClipKind? = nil {
+        didSet { recomputeFilteredItems(keepSelectionIfPresent: false) }
+    }
     @Published public private(set) var filteredItems: [ClipItem] = []
     @Published public var selectedItemID: UUID?
     @Published public var activeModal: EditorModal?
     @Published public var focusSearchToken: Int = 0
     @Published public private(set) var diskUsageBytes: Int64 = 0
+    @Published public private(set) var storageBreakdown: ClipStorage.StorageBreakdown = ClipStorage.storageBreakdown(for: ClipStoreSnapshot())
     @Published public private(set) var lastCapturePulse: Date = .distantPast
+    @Published public private(set) var pasteQueueIDs: [UUID] = []
+    @Published public var isAutoQueueEnabled: Bool = false
+    @Published public private(set) var ocrInFlightIDs: Set<UUID> = []
 
     public var onRequestHidePanel: (() -> Void)?
     public var onRequestTogglePanel: (() -> Void)?
@@ -172,11 +179,17 @@ public final class AppStore: ObservableObject {
 
     @discardableResult
     public func registerConfiguredHotkey() -> Bool {
-        hotkeyManager.register(config: settings.hotkey) { [weak self] in
+        let primaryOK = hotkeyManager.register(slot: .togglePanel, config: settings.hotkey) { [weak self] in
             Task { @MainActor in
                 self?.onRequestTogglePanel?()
             }
         }
+        _ = hotkeyManager.register(slot: .pasteNextQueue, config: settings.queuePasteHotkey) { [weak self] in
+            Task { @MainActor in
+                self?.pasteNextInQueue()
+            }
+        }
+        return primaryOK
     }
 
     private func startAccessibilityMonitor() {
@@ -214,10 +227,12 @@ public final class AppStore: ObservableObject {
             items: snapshot.items,
             query: searchQuery,
             filter: selectedFilter,
+            kindFilter: selectedKindFilter,
             categoriesByID: categoriesByID,
             l10n: l10n
         )
         filteredItems = next
+        storageBreakdown = ClipStorage.storageBreakdown(for: snapshot)
 
         if keepSelectionIfPresent, let currentID = selectedItemID, next.contains(where: { $0.id == currentID }) {
             return
@@ -263,14 +278,65 @@ public final class AppStore: ObservableObject {
     // MARK: - Clipboard Capture & Pasting
 
     private func handleCapturedItem(_ captured: ClipItem) {
-        ClipStorage.upsertCapturedItem(
+        let saved = ClipStorage.upsertCapturedItem(
             captured,
             into: &snapshot,
-            historyLimit: settings.historyLimit
+            historyLimit: settings.historyLimit,
+            maxStorageBytes: settings.maxStorageBytes,
+            autoExpireDays: settings.autoExpireDays
         )
         lastCapturePulse = Date()
-        persistAndScheduleSync()
+        if isAutoQueueEnabled && !pasteQueueIDs.contains(saved.id) {
+            pasteQueueIDs.append(saved.id)
+        }
+        persistAndScheduleSync(runBlobGC: true)
         recomputeFilteredItems(keepSelectionIfPresent: true)
+        scheduleOCRIfNeeded(for: saved)
+    }
+
+    public func scheduleOCRIfNeeded(for item: ClipItem) {
+        guard settings.enableImageOCR,
+              item.kind == .image,
+              let hash = item.imageBlobHash,
+              (item.ocrText == nil || item.ocrText?.isEmpty == true),
+              !ocrInFlightIDs.contains(item.id) else {
+            return
+        }
+        let blobURL = storage.blobURL(for: hash)
+        guard FileManager.default.fileExists(atPath: blobURL.path) else { return }
+        ocrInFlightIDs.insert(item.id)
+        let itemID = item.id
+        ImageOCREngine.recognizeText(at: blobURL) { [weak self] recognized in
+            Task { @MainActor in
+                guard let self else { return }
+                self.ocrInFlightIDs.remove(itemID)
+                guard let recognized, !recognized.isEmpty,
+                      let idx = self.snapshot.items.firstIndex(where: { $0.id == itemID }) else {
+                    return
+                }
+                self.snapshot.items[idx].ocrText = recognized
+                self.snapshot.items[idx].updatedAt = Date()
+                self.persistAndScheduleSync()
+                self.recomputeFilteredItems(keepSelectionIfPresent: true)
+            }
+        }
+    }
+
+    public func copyOCRText(for item: ClipItem, autoPaste: Bool = false) {
+        guard let ocr = item.ocrText?.trimmingCharacters(in: .whitespacesAndNewlines), !ocr.isEmpty else {
+            scheduleOCRIfNeeded(for: item)
+            return
+        }
+        let changeCount = PasteController.writePlainTextToPasteboard(ocr)
+        monitor.suppressNextChangeCount(changeCount)
+        onRequestHidePanel?()
+        if autoPaste && settings.autoPasteEnabled && PasteController.isAccessibilityTrusted() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(40)) {
+                PasteController.synthesizeCommandV()
+            }
+        } else {
+            onShowFloatingToast?(l10n.ocrCopiedToast)
+        }
     }
 
     public func activateItem(
@@ -279,10 +345,19 @@ public final class AppStore: ObservableObject {
         copyOnly: Bool = false
     ) {
         let usePlainText = forcePlainText || settings.pastePlainTextByDefault
+        var expandedOverride: String?
+        if settings.expandSnippetTemplates,
+           let raw = item.text,
+           SnippetTemplateEngine.containsTemplateTokens(raw) {
+            let locale = l10n.isChinese ? Locale(identifier: "zh_CN") : Locale(identifier: "en_US")
+            expandedOverride = SnippetTemplateEngine.expand(raw, locale: locale)
+        }
+
         let changeCount = PasteController.writeToPasteboard(
             item: item,
             storage: storage,
-            asPlainText: usePlainText
+            asPlainText: usePlainText,
+            textOverride: expandedOverride
         )
         monitor.suppressNextChangeCount(changeCount)
 
@@ -308,6 +383,83 @@ public final class AppStore: ObservableObject {
         } else {
             let message = usePlainText ? l10n.plainCopiedToast : l10n.copiedToast
             onShowFloatingToast?(message)
+        }
+    }
+
+    public func pasteTransformed(item: ClipItem, action: TextTransformAction) {
+        guard let raw = item.text, let transformed = TextTransformEngine.apply(action, to: raw) else { return }
+        let changeCount = PasteController.writePlainTextToPasteboard(transformed)
+        monitor.suppressNextChangeCount(changeCount)
+        onRequestHidePanel?()
+
+        if settings.autoPasteEnabled && PasteController.isAccessibilityTrusted() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(40)) {
+                PasteController.synthesizeCommandV()
+            }
+        } else {
+            onShowFloatingToast?(l10n.plainCopiedToast)
+        }
+    }
+
+    // MARK: - Sequential Paste Queue (FIFO)
+
+    public func queuePosition(for itemID: UUID) -> Int? {
+        guard let idx = pasteQueueIDs.firstIndex(of: itemID) else { return nil }
+        return idx + 1
+    }
+
+    public func toggleQueueMembership(itemID: UUID) {
+        if let idx = pasteQueueIDs.firstIndex(of: itemID) {
+            pasteQueueIDs.remove(at: idx)
+        } else {
+            pasteQueueIDs.append(itemID)
+            onShowFloatingToast?(l10n.queueEnqueuedToast(pasteQueueIDs.count))
+        }
+    }
+
+    public func toggleQueueSelected() {
+        guard let item = selectedItem else { return }
+        toggleQueueMembership(itemID: item.id)
+    }
+
+    public func clearQueue() {
+        pasteQueueIDs.removeAll()
+        isAutoQueueEnabled = false
+    }
+
+    public func pasteNextInQueue() {
+        // Skip IDs that may have been deleted
+        while let nextID = pasteQueueIDs.first {
+            pasteQueueIDs.removeFirst()
+            if let item = snapshot.items.first(where: { $0.id == nextID }) {
+                let remaining = pasteQueueIDs.count
+                activateItem(item, forcePlainText: false, copyOnly: false)
+                if settings.autoPasteEnabled && PasteController.isAccessibilityTrusted() {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(90)) { [weak self] in
+                        guard let self else { return }
+                        self.onShowFloatingToast?(self.l10n.queuePastedRemainingToast(remaining))
+                    }
+                }
+                return
+            }
+        }
+        onShowFloatingToast?(l10n.queueEmptyToast)
+    }
+
+    public func runAutoCleanupNow() {
+        let evicted = ClipStorage.pruneHistory(
+            in: &snapshot,
+            limit: settings.historyLimit,
+            maxStorageBytes: settings.maxStorageBytes,
+            autoExpireDays: settings.autoExpireDays
+        )
+        if evicted > 0 {
+            persistAndScheduleSync(runBlobGC: true)
+            recomputeFilteredItems(keepSelectionIfPresent: true)
+        } else {
+            let referenced = Set(snapshot.items.flatMap(\.referencedBlobHashes))
+            storage.removeOrphanedBlobs(referencedHashes: referenced)
+            refreshDiskUsage()
         }
     }
 
@@ -538,11 +690,18 @@ public final class AppStore: ObservableObject {
         settings = updated
         storage.saveSettings(updated)
 
-        if updated.hotkey != oldSettings.hotkey {
+        if updated.hotkey != oldSettings.hotkey || updated.queuePasteHotkey != oldSettings.queuePasteHotkey {
             _ = registerConfiguredHotkey()
         }
-        if updated.historyLimit != oldSettings.historyLimit {
-            ClipStorage.pruneHistory(in: &snapshot, limit: updated.historyLimit)
+        if updated.historyLimit != oldSettings.historyLimit
+            || updated.maxStorageBytes != oldSettings.maxStorageBytes
+            || updated.autoExpireDays != oldSettings.autoExpireDays {
+            ClipStorage.pruneHistory(
+                in: &snapshot,
+                limit: updated.historyLimit,
+                maxStorageBytes: updated.maxStorageBytes,
+                autoExpireDays: updated.autoExpireDays
+            )
             persistAndScheduleSync(runBlobGC: true)
         }
         if updated.launchAtLogin != oldSettings.launchAtLogin {

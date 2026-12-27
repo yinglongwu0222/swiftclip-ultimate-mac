@@ -2,6 +2,21 @@
 
 All notable changes to **SwiftClip** are documented in this file.
 
+## [1.1.0] — 2026-12-27
+
+### Added
+- **Triple-Guard Automatic Cleanup (Favorites & Categories Always Protected)**:
+  - **Storage Quota Limit**: Automatically evicts oldest uncurated history & orphaned blobs when cache exceeds `100 MB / 250 MB / 500 MB (default) / 1 GB / 2 GB / Unlimited`.
+  - **Age Auto-Expiry**: Optional auto-expiry of uncurated history older than `7 / 30 / 90 days` (`Never` by default).
+  - **Live Storage Breakdown**: Settings now shows separate telemetry for **Uncurated Cache** vs **Protected Favorites & Categories**, plus a 1-click **Clean Up Now** button.
+- **Expanded 5K Retina Image Limits**: Raised default local image capture cap to **50 MB** (`10 MB / 25 MB / 50 MB / 100 MB / Unlimited`) and default iCloud sync image cap to **25 MB** (`5 MB / 10 MB / 25 MB / 50 MB / Unlimited`).
+- **Apple Silicon On-Device Vision OCR (`⌘R`)**: Background Neural Engine text recognition (`zh-Hans`, `zh-Hant`, `en-US`) automatically indexes text inside copied screenshots for instant search and 1-click OCR text copy/paste.
+- **Sequential Paste Queue (`⌘J` / `⌥⌘V`)**: Queue items manually (`⌘J`) or enable **Auto-Queue Copies**, then press global hotkey **`⌥⌘V`** anywhere to paste queued items sequentially in FIFO order.
+- **Smart Text Transforms**: 1-click transform & paste directly from Preview Inspector or context menu (Single Line, Trim, UPPERCASE/lowercase/Title Case, Pretty/Minify JSON, Deduplicate Lines, URL Encode/Decode).
+- **Dynamic Snippet Templates**: Saved snippets automatically expand `{{date}}`, `{{time}}`, `{{datetime}}`, `{{weekday}}`, and `{{uuid}}` on paste.
+- **Slash & Menu Content-Type Filters**: Filter clips by `/img`, `/link`, `/color`, `/file`, `/text` or via the compact header filter button.
+- **Backwards-Compatible Settings Migration**: Seamlessly upgrades `v1.0.0` `settings.json` with new defaults; unit test suite expanded to 13 tests.
+
 ## [1.0.0] — 2026-12-27
 
 ### Added

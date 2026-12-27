@@ -439,6 +439,14 @@ public final class FloatingPanelController: NSObject, NSWindowDelegate {
                     store.activeModal = .editItem(item)
                     return true
                 }
+            case 38: // ⌘J: Toggle Item in Sequential Paste Queue
+                store.toggleQueueSelected()
+                return true
+            case 15: // ⌘R: Copy OCR Text from Selected Image
+                if let item = store.selectedItem, item.kind == .image {
+                    store.copyOCRText(for: item, autoPaste: opt)
+                    return true
+                }
             case 123: // ⌘←: Previous Category
                 store.cycleFilter(forward: false)
                 return true

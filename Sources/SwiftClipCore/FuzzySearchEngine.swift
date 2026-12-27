@@ -10,10 +10,39 @@ public enum FuzzySearchEngine {
         items: [ClipItem],
         query: String,
         filter: CategoryFilter,
+        kindFilter: ClipKind? = nil,
         categoriesByID: [UUID: ClipCategory],
         l10n: L10n
     ) -> [ClipItem] {
+        // Support instant slash type tokens inside query: /img /link /color /file /text
+        let rawTrimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        var effectiveKindFilter = kindFilter
+        var remainingTokens: [String] = []
+        for rawToken in rawTrimmed.lowercased().split(whereSeparator: { $0.isWhitespace }).map(String.init) {
+            switch rawToken {
+            case "/img", "/image", "/pic", "/图", "/图片":
+                effectiveKindFilter = .image
+            case "/link", "/url", "/链接":
+                effectiveKindFilter = .link
+            case "/color", "/hex", "/颜色":
+                effectiveKindFilter = .color
+            case "/file", "/files", "/文件":
+                effectiveKindFilter = .file
+            case "/text", "/文本":
+                effectiveKindFilter = .text
+            default:
+                remainingTokens.append(rawToken)
+            }
+        }
+
         let categoryFiltered = items.filter { item in
+            if let kf = effectiveKindFilter {
+                if kf == .text {
+                    guard item.kind == .text || item.kind == .richText else { return false }
+                } else if item.kind != kf {
+                    return false
+                }
+            }
             switch filter {
             case .all:
                 return true
@@ -24,8 +53,7 @@ public enum FuzzySearchEngine {
             }
         }
 
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
+        guard !remainingTokens.isEmpty else {
             return categoryFiltered.sorted { lhs, rhs in
                 if lhs.lastUsedAt != rhs.lastUsedAt {
                     return lhs.lastUsedAt > rhs.lastUsedAt
@@ -34,12 +62,7 @@ public enum FuzzySearchEngine {
             }
         }
 
-        let tokens = trimmed
-            .lowercased()
-            .split(whereSeparator: { $0.isWhitespace })
-            .map(String.init)
-
-        guard !tokens.isEmpty else { return categoryFiltered }
+        let tokens = remainingTokens
 
         var ranked: [RankedResult] = []
         ranked.reserveCapacity(min(categoryFiltered.count, 128))
@@ -76,6 +99,7 @@ public enum FuzzySearchEngine {
     ) -> Int? {
         let titleLower = (item.title ?? "").lowercased()
         let textLower = (item.text ?? "").lowercased()
+        let ocrLower = (item.ocrText ?? "").lowercased()
         let filesLower = item.filePaths.map { URL(fileURLWithPath: $0).lastPathComponent.lowercased() }.joined(separator: " ")
         let appLower = (item.sourceAppName ?? "").lowercased()
         let colorLower = (item.colorHex ?? "").lowercased()
@@ -84,7 +108,7 @@ public enum FuzzySearchEngine {
             .joined(separator: " ")
         let kindLower = kindSearchTag(for: item.kind)
 
-        let primaryFields = [titleLower, textLower, filesLower, colorLower]
+        let primaryFields = [titleLower, textLower, ocrLower, filesLower, colorLower]
         let secondaryFields = [categoryNamesLower, appLower, kindLower]
 
         var totalScore = 0

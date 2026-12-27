@@ -419,4 +419,179 @@ final class SwiftClipCoreTests: XCTestCase {
         XCTAssertEqual(matches.first?.contentHash, "perf-needle")
         XCTAssertLessThan(elapsedMs, 50.0, "Search over 1,000 items should finish well within one frame")
     }
+
+    func testStorageQuotaAndAgeExpiryProtectFavoritesAndCategories() {
+        var snapshot = ClipStoreSnapshot()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+        // Old 40 MB favorited screenshot + old 30 MB categorized screenshot -> MUST survive both quota & age rules
+        let favHeavy = ClipItem(
+            contentHash: "fav-40mb",
+            kind: .image,
+            byteSize: 40 * 1024 * 1024,
+            isFavorite: true,
+            lastUsedAt: now.addingTimeInterval(-100 * 86_400)
+        )
+        let catHeavy = ClipItem(
+            contentHash: "cat-30mb",
+            kind: .image,
+            byteSize: 30 * 1024 * 1024,
+            categoryIDs: [ClipCategory.workID],
+            lastUsedAt: now.addingTimeInterval(-90 * 86_400)
+        )
+        // Old uncurated item (45 days old -> fails 30-day age rule)
+        let oldRaw = ClipItem(
+            contentHash: "old-raw",
+            kind: .text,
+            text: "expired raw note",
+            byteSize: 100,
+            lastUsedAt: now.addingTimeInterval(-45 * 86_400)
+        )
+        // Three fresh 20 MB uncurated screenshots -> total 60 MB, quota is 45 MB -> keeps 2 newest (40 MB), evicts 3rd
+        let img1 = ClipItem(contentHash: "img-1", kind: .image, byteSize: 20 * 1024 * 1024, lastUsedAt: now.addingTimeInterval(-300))
+        let img2 = ClipItem(contentHash: "img-2", kind: .image, byteSize: 20 * 1024 * 1024, lastUsedAt: now.addingTimeInterval(-200))
+        let img3 = ClipItem(contentHash: "img-3", kind: .image, byteSize: 20 * 1024 * 1024, lastUsedAt: now.addingTimeInterval(-100))
+
+        snapshot.items = [favHeavy, catHeavy, oldRaw, img1, img2, img3]
+
+        let evicted = ClipStorage.pruneHistory(
+            in: &snapshot,
+            limit: 500,
+            maxStorageBytes: 45 * 1024 * 1024,
+            autoExpireDays: 30,
+            now: now
+        )
+
+        XCTAssertEqual(evicted, 2) // oldRaw (age) + img1 (storage quota)
+        let survivingHashes = Set(snapshot.items.map(\.contentHash))
+        XCTAssertTrue(survivingHashes.contains("fav-40mb"))
+        XCTAssertTrue(survivingHashes.contains("cat-30mb"))
+        XCTAssertTrue(survivingHashes.contains("img-2"))
+        XCTAssertTrue(survivingHashes.contains("img-3"))
+        XCTAssertFalse(survivingHashes.contains("old-raw"))
+        XCTAssertFalse(survivingHashes.contains("img-1"))
+
+        let breakdown = ClipStorage.storageBreakdown(for: snapshot)
+        XCTAssertEqual(breakdown.curatedCount, 2)
+        XCTAssertEqual(breakdown.uncuratedCount, 2)
+        XCTAssertEqual(breakdown.curatedBytes, 70 * 1024 * 1024)
+        XCTAssertEqual(breakdown.uncuratedBytes, 40 * 1024 * 1024)
+    }
+
+    func testTextTransformsAndDynamicSnippetTemplates() {
+        XCTAssertEqual(TextTransformEngine.apply(.singleLine, to: "Hello\n   World\t!"), "Hello World !")
+        XCTAssertEqual(TextTransformEngine.apply(.deduplicateLines, to: "a\nb\na\nc\nb"), "a\nb\nc")
+        XCTAssertEqual(TextTransformEngine.apply(.uppercase, to: "swiftClip"), "SWIFTCLIP")
+        XCTAssertEqual(TextTransformEngine.apply(.urlEncode, to: "a=1&b=hello world"), "a%3D1%26b%3Dhello%20world")
+        XCTAssertEqual(TextTransformEngine.apply(.urlDecode, to: "hello%20world"), "hello world")
+
+        let rawJSON = "{\"b\":1,\"a\":[2,3]}"
+        XCTAssertTrue(TextTransformEngine.looksLikeJSON(rawJSON))
+        let pretty = TextTransformEngine.apply(.prettyJSON, to: rawJSON)
+        XCTAssertNotNil(pretty)
+        XCTAssertTrue(pretty?.contains("\n") == true)
+        let minified = TextTransformEngine.apply(.minifyJSON, to: pretty ?? "")
+        XCTAssertEqual(minified?.contains("\n"), false)
+
+        // Dynamic snippet variable expansion
+        var comps = DateComponents()
+        comps.year = 2026
+        comps.month = 12
+        comps.day = 27
+        comps.hour = 20
+        comps.minute = 45
+        let tz = TimeZone(secondsFromGMT: 0)!
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = tz
+        let fixedDate = cal.date(from: comps)!
+
+        let expanded = SnippetTemplateEngine.expand(
+            "[{{date}} {{time}}] Report ({{datetime}})",
+            now: fixedDate,
+            locale: Locale(identifier: "en_US"),
+            timeZone: tz
+        )
+        XCTAssertEqual(expanded, "[2026-12-27 20:45] Report (2026-12-27 20:45)")
+    }
+
+    func testOCRSearchAndSlashTypeTokensFilterCorrectly() {
+        let categories = ClipCategory.defaults()
+        let categoriesByID = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
+        let l10n = L10n(languageMode: .zhHans)
+
+        let screenshot = ClipItem(
+            contentHash: "ocr-img",
+            kind: .image,
+            ocrText: "增值税电子普通发票 总额 1280.00",
+            byteSize: 500_000
+        )
+        let note = ClipItem(
+            contentHash: "text-note",
+            kind: .text,
+            text: "发票报销流程说明"
+        )
+        let link = ClipItem(
+            contentHash: "link-item",
+            kind: .link,
+            text: "https://apple.com"
+        )
+
+        // Searching "发票" finds both the screenshot (via OCR) and the text note
+        let both = FuzzySearchEngine.filter(
+            items: [screenshot, note, link],
+            query: "发票",
+            filter: .all,
+            categoriesByID: categoriesByID,
+            l10n: l10n
+        )
+        XCTAssertEqual(both.count, 2)
+
+        // Searching "/img 发票" filters strictly to image items matching OCR text!
+        let onlyImg = FuzzySearchEngine.filter(
+            items: [screenshot, note, link],
+            query: "/img 发票",
+            filter: .all,
+            categoriesByID: categoriesByID,
+            l10n: l10n
+        )
+        XCTAssertEqual(onlyImg.map(\.id), [screenshot.id])
+
+        // Searching "/link" filters strictly to links
+        let onlyLinks = FuzzySearchEngine.filter(
+            items: [screenshot, note, link],
+            query: "/link",
+            filter: .all,
+            categoriesByID: categoriesByID,
+            l10n: l10n
+        )
+        XCTAssertEqual(onlyLinks.map(\.id), [link.id])
+    }
+
+    func testBackwardsCompatibleV1SettingsDecoding() throws {
+        let v1JSON = """
+        {
+          "autoPasteEnabled": true,
+          "historyLimit": 1000,
+          "hotkey": {"keyCode": 9, "modifiers": 768},
+          "iCloudSyncEnabled": true,
+          "ignoreConcealedContent": true,
+          "ignoredBundleIDs": ["com.apple.Passwords"],
+          "languageMode": "auto",
+          "launchAtLogin": false,
+          "maxSyncBlobBytes": 5242880,
+          "panelPosition": "center",
+          "pastePlainTextByDefault": false,
+          "showMenuBarIcon": true,
+          "showPreviewPane": true,
+          "syncScope": "all"
+        }
+        """
+        let decoded = try JSONDecoder().decode(ClipSettings.self, from: Data(v1JSON.utf8))
+        XCTAssertEqual(decoded.historyLimit, 1000)
+        XCTAssertEqual(decoded.maxStorageBytes, 500 * 1024 * 1024)
+        XCTAssertEqual(decoded.maxCaptureImageBytes, 50 * 1024 * 1024)
+        XCTAssertEqual(decoded.queuePasteHotkey, .defaultQueuePaste)
+        XCTAssertTrue(decoded.enableImageOCR)
+        XCTAssertTrue(decoded.expandSnippetTemplates)
+    }
 }

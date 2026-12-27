@@ -93,6 +93,7 @@ public final class ClipboardMonitor {
 
         let storage = self.storage
         let deviceID = self.deviceID
+        let maxCaptureImageBytes = settings.maxCaptureImageBytes
 
         processingQueue.async { [weak self] in
             guard let item = Self.buildClipItem(
@@ -105,6 +106,7 @@ public final class ClipboardMonitor {
                 sourceAppName: appName,
                 sourceBundleID: bundleID,
                 deviceID: deviceID,
+                maxCaptureImageBytes: maxCaptureImageBytes,
                 storage: storage
             ) else {
                 return
@@ -126,6 +128,7 @@ public final class ClipboardMonitor {
         sourceAppName: String?,
         sourceBundleID: String?,
         deviceID: String,
+        maxCaptureImageBytes: Int,
         storage: ClipStorage
     ) -> ClipItem? {
         let now = Date()
@@ -169,8 +172,10 @@ public final class ClipboardMonitor {
                 normalizedPNG = rawImageData
             }
 
-            // Cap single clipboard image capture at 25 MB to keep storage snappy
-            guard normalizedPNG.count <= 25 * 1024 * 1024 else { return nil }
+            // Respect configurable local image capture cap (0 = unlimited, default 50 MB)
+            if maxCaptureImageBytes > 0 && normalizedPNG.count > maxCaptureImageBytes {
+                return nil
+            }
             let blobHash = storage.writeBlob(normalizedPNG)
             return ClipItem(
                 contentHash: "img:\(blobHash)",

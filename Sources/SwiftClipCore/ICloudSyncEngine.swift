@@ -91,6 +91,8 @@ public final class ICloudSyncEngine: @unchecked Sendable {
         scope: SyncScope,
         maxBlobBytes: Int,
         historyLimit: Int,
+        maxStorageBytes: Int64 = 0,
+        autoExpireDays: Int = 0,
         now: Date = Date()
     ) throws -> SyncMergeOutcome {
         let itemsDir = syncDirectory.appendingPathComponent("items", isDirectory: true)
@@ -175,7 +177,13 @@ public final class ICloudSyncEngine: @unchecked Sendable {
             deletedItemIDs: mergedDeletedItems,
             deletedCategoryIDs: mergedDeletedCategories
         )
-        ClipStorage.pruneHistory(in: &nextSnapshot, limit: historyLimit, now: now)
+        ClipStorage.pruneHistory(
+            in: &nextSnapshot,
+            limit: historyLimit,
+            maxStorageBytes: maxStorageBytes,
+            autoExpireDays: autoExpireDays,
+            now: now
+        )
 
         // 5. Pull missing blobs for merged items into local storage
         for item in nextSnapshot.items {
@@ -218,13 +226,13 @@ public final class ICloudSyncEngine: @unchecked Sendable {
             let eligible = (scope == .all) || item.isCurated
             guard eligible else { continue }
 
-            // Push any referenced blobs within size limit
+            // Push any referenced blobs within size limit (0 = unlimited)
             var blobAllowed = true
             for hash in item.referencedBlobHashes {
                 let remoteBlobURL = blobsDir.appendingPathComponent("\(hash).bin")
                 if !fileManager.fileExists(atPath: remoteBlobURL.path) {
                     if let localData = localStorage.readBlob(hash: hash) {
-                        if localData.count <= maxBlobBytes {
+                        if maxBlobBytes <= 0 || localData.count <= maxBlobBytes {
                             _ = coordinatedWrite(localData, to: remoteBlobURL)
                         } else {
                             blobAllowed = false
@@ -397,6 +405,7 @@ public final class ICloudSyncEngine: @unchecked Sendable {
         }
 
         if merged.title == nil { merged.title = older.title }
+        if merged.ocrText == nil { merged.ocrText = older.ocrText }
         if merged.richDataBlobHash == nil { merged.richDataBlobHash = older.richDataBlobHash }
         if merged.htmlBlobHash == nil { merged.htmlBlobHash = older.htmlBlobHash }
         if merged.imageBlobHash == nil { merged.imageBlobHash = older.imageBlobHash }
