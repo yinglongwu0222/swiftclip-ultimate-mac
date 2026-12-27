@@ -48,6 +48,7 @@ public final class AppStore: ObservableObject {
     }
     @Published public private(set) var filteredItems: [ClipItem] = []
     @Published public var selectedItemID: UUID?
+    @Published public var quickTagItemID: UUID?
     @Published public var activeModal: EditorModal?
     @Published public var focusSearchToken: Int = 0
     @Published public private(set) var diskUsageBytes: Int64 = 0
@@ -217,6 +218,7 @@ public final class AppStore: ObservableObject {
     public func preparePanelForShow() {
         refreshAccessibilityPermission()
         searchQuery = ""
+        quickTagItemID = nil
         activeModal = nil
         recomputeFilteredItems(keepSelectionIfPresent: false)
         focusSearchToken &+= 1
@@ -498,6 +500,47 @@ public final class AppStore: ObservableObject {
         snapshot.items[idx].updatedAt = Date()
         persistAndScheduleSync()
         recomputeFilteredItems(keepSelectionIfPresent: true)
+    }
+
+    public func assignCategory(itemID: UUID, categoryID: UUID) {
+        guard let idx = snapshot.items.firstIndex(where: { $0.id == itemID }) else { return }
+        if !snapshot.items[idx].categoryIDs.contains(categoryID) {
+            snapshot.items[idx].categoryIDs.append(categoryID)
+            snapshot.items[idx].updatedAt = Date()
+            persistAndScheduleSync()
+            recomputeFilteredItems(keepSelectionIfPresent: true)
+        }
+        if let cat = categoriesByID[categoryID] {
+            onShowFloatingToast?(l10n.categorizedToast(cat.localizedName(using: l10n)))
+        }
+    }
+
+    public func markFavorite(itemID: UUID) {
+        guard let idx = snapshot.items.firstIndex(where: { $0.id == itemID }) else { return }
+        if !snapshot.items[idx].isFavorite {
+            snapshot.items[idx].isFavorite = true
+            snapshot.items[idx].updatedAt = Date()
+            persistAndScheduleSync()
+            recomputeFilteredItems(keepSelectionIfPresent: true)
+        }
+        onShowFloatingToast?(l10n.favoritedToast())
+    }
+
+    public func toggleQuickTagForSelected() {
+        guard let item = selectedItem else { return }
+        if quickTagItemID == item.id {
+            quickTagItemID = nil
+        } else {
+            quickTagItemID = item.id
+        }
+    }
+
+    public func toggleQuickTagCategoryAtIndex(_ index: Int) -> Bool {
+        guard let itemID = quickTagItemID else { return false }
+        let cats = categories
+        guard index >= 0, index < cats.count else { return false }
+        toggleCategory(itemID: itemID, categoryID: cats[index].id)
+        return true
     }
 
     public func createManualSnippet(

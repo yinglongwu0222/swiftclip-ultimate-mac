@@ -296,8 +296,8 @@ public struct HotkeyConfig: Codable, Equatable, Hashable, Sendable {
     public static let optionFlag: UInt32 = 0x0800
     public static let controlFlag: UInt32 = 0x1000
 
-    /// Default: ⇧⌘V (Shift + Command + V)
-    public static let `default` = HotkeyConfig(keyCode: 9, modifiers: cmdFlag | shiftFlag)
+    /// Default: ⌃C (Control + C)
+    public static let `default` = HotkeyConfig(keyCode: 8, modifiers: controlFlag)
     /// Default Paste Queue Hotkey: ⌥⌘V (Option + Command + V)
     public static let defaultQueuePaste = HotkeyConfig(keyCode: 9, modifiers: cmdFlag | optionFlag)
 

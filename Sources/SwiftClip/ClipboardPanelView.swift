@@ -275,7 +275,10 @@ public struct ClipboardPanelView: View {
                         symbolName: "star.fill",
                         tint: Color(nsColor: .systemOrange),
                         count: store.favoriteCount,
-                        isSelected: store.selectedFilter == .favorites
+                        isSelected: store.selectedFilter == .favorites,
+                        onDropItemID: { droppedID in
+                            store.markFavorite(itemID: droppedID)
+                        }
                     ) {
                         store.selectedFilter = .favorites
                     }
@@ -287,7 +290,10 @@ public struct ClipboardPanelView: View {
                             symbolName: category.symbolName,
                             tint: category.color.swiftUIColor,
                             count: store.itemCount(for: category.id),
-                            isSelected: store.selectedFilter == .category(category.id)
+                            isSelected: store.selectedFilter == .category(category.id),
+                            onDropItemID: { droppedID in
+                                store.assignCategory(itemID: droppedID, categoryID: category.id)
+                            }
                         ) {
                             store.selectedFilter = .category(category.id)
                         }
@@ -352,39 +358,68 @@ public struct ClipboardPanelView: View {
                 ScrollView(.vertical, showsIndicators: true) {
                     LazyVStack(spacing: 3) {
                         ForEach(Array(store.filteredItems.enumerated()), id: \.element.id) { index, item in
-                            ClipRowView(
-                                item: item,
-                                index: index,
-                                queuePosition: store.queuePosition(for: item.id),
-                                isSelected: store.selectedItem?.id == item.id,
-                                isHovered: hoveredItemID == item.id,
-                                categories: item.categoryIDs.compactMap { store.categoriesByID[$0] },
-                                storage: store.storage,
-                                l10n: l10n,
-                                onSelect: {
-                                    store.selectedItemID = item.id
-                                },
-                                onPaste: {
-                                    store.activateItem(item, forcePlainText: false, copyOnly: false)
-                                },
-                                onToggleFavorite: {
-                                    store.toggleFavorite(itemID: item.id)
-                                },
-                                onDelete: {
-                                    store.deleteItem(id: item.id)
+                            VStack(spacing: 4) {
+                                ClipRowView(
+                                    item: item,
+                                    index: index,
+                                    queuePosition: store.queuePosition(for: item.id),
+                                    isSelected: store.selectedItem?.id == item.id,
+                                    isHovered: hoveredItemID == item.id,
+                                    isQuickTagOpen: store.quickTagItemID == item.id,
+                                    categories: item.categoryIDs.compactMap { store.categoriesByID[$0] },
+                                    storage: store.storage,
+                                    l10n: l10n,
+                                    onSelect: {
+                                        store.selectedItemID = item.id
+                                        if store.quickTagItemID != nil && store.quickTagItemID != item.id {
+                                            store.quickTagItemID = nil
+                                        }
+                                    },
+                                    onPaste: {
+                                        store.activateItem(item, forcePlainText: false, copyOnly: false)
+                                    },
+                                    onToggleFavorite: {
+                                        store.toggleFavorite(itemID: item.id)
+                                    },
+                                    onToggleQuickTag: {
+                                        store.selectedItemID = item.id
+                                        store.quickTagItemID = (store.quickTagItemID == item.id) ? nil : item.id
+                                    },
+                                    onDelete: {
+                                        store.deleteItem(id: item.id)
+                                    }
+                                )
+                                .draggable(item.id.uuidString)
+                                .onHover { hovering in
+                                    if hovering {
+                                        hoveredItemID = item.id
+                                    } else if hoveredItemID == item.id {
+                                        hoveredItemID = nil
+                                    }
                                 }
-                            )
+                                .contextMenu {
+                                    clipContextMenu(for: item, l10n: l10n)
+                                }
+
+                                if store.quickTagItemID == item.id {
+                                    InlineQuickTagBar(
+                                        item: item,
+                                        categories: store.categories,
+                                        l10n: l10n,
+                                        onToggleCategory: { categoryID in
+                                            store.toggleCategory(itemID: item.id, categoryID: categoryID)
+                                        },
+                                        onAddCategory: {
+                                            store.activeModal = .newCategory
+                                        },
+                                        onClose: {
+                                            store.quickTagItemID = nil
+                                        }
+                                    )
+                                    .transition(.opacity.combined(with: .move(edge: .top)))
+                                }
+                            }
                             .id(item.id)
-                            .onHover { hovering in
-                                if hovering {
-                                    hoveredItemID = item.id
-                                } else if hoveredItemID == item.id {
-                                    hoveredItemID = nil
-                                }
-                            }
-                            .contextMenu {
-                                clipContextMenu(for: item, l10n: l10n)
-                            }
                         }
                     }
                     .padding(.horizontal, 8)
@@ -435,19 +470,21 @@ public struct ClipboardPanelView: View {
         Button(item.isFavorite ? l10n.unfavorite : l10n.favorite) {
             store.toggleFavorite(itemID: item.id)
         }
-        Menu(l10n.categories) {
+        Button("\(l10n.quickTagLabel)… (⌘G)") {
+            store.selectedItemID = item.id
+            store.quickTagItemID = item.id
+        }
+        // Flat, zero-flicker 1-click category toggles directly in the menu
+        Section(l10n.categories) {
             ForEach(store.categories) { category in
                 let assigned = item.categoryIDs.contains(category.id)
                 Button {
                     store.toggleCategory(itemID: item.id, categoryID: category.id)
                 } label: {
-                    HStack {
-                        Text(assigned ? "✓ \(category.localizedName(using: l10n))" : category.localizedName(using: l10n))
-                    }
+                    Text(assigned ? "✓ \(category.localizedName(using: l10n))" : "    \(category.localizedName(using: l10n))")
                 }
             }
-            Divider()
-            Button(l10n.addCategory) {
+            Button("+ \(l10n.addCategory)") {
                 store.activeModal = .newCategory
             }
         }
@@ -523,6 +560,10 @@ public struct ClipboardPanelView: View {
                 Text(l10n.hintFavorite)
             }
             HStack(spacing: 4) {
+                KeyCapBadge("⌘G")
+                Text(l10n.categories)
+            }
+            HStack(spacing: 4) {
                 KeyCapBadge("Tab")
                 Text(l10n.hintCategory)
             }
@@ -577,39 +618,140 @@ private struct CategoryPill: View {
     let tint: Color
     let count: Int
     let isSelected: Bool
+    var onDropItemID: ((UUID) -> Void)? = nil
     let action: () -> Void
+
+    @State private var isDropTargeted = false
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: symbolName)
                     .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(isSelected ? Color.white : tint)
+                    .foregroundStyle((isSelected || isDropTargeted) ? Color.white : tint)
 
                 Text(title)
-                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? Color.white : Color.primary)
+                    .font(.system(size: 11.5, weight: (isSelected || isDropTargeted) ? .semibold : .medium))
+                    .foregroundStyle((isSelected || isDropTargeted) ? Color.white : Color.primary)
                     .lineLimit(1)
 
                 if count > 0 {
                     Text("\(count)")
                         .font(.system(size: 10, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(isSelected ? Color.white.opacity(0.82) : Color.secondary)
+                        .foregroundStyle((isSelected || isDropTargeted) ? Color.white.opacity(0.82) : Color.secondary)
                 }
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 4.5)
             .background(
                 Capsule(style: .continuous)
-                    .fill(isSelected ? tint : Color.primary.opacity(0.055))
+                    .fill(isDropTargeted ? tint.opacity(0.92) : (isSelected ? tint : Color.primary.opacity(0.055)))
             )
             .overlay(
                 Capsule(style: .continuous)
-                    .strokeBorder(isSelected ? Color.white.opacity(0.22) : Color.primary.opacity(0.07), lineWidth: 0.5)
+                    .strokeBorder(
+                        isDropTargeted
+                            ? Color.white.opacity(0.85)
+                            : (isSelected ? Color.white.opacity(0.22) : Color.primary.opacity(0.07)),
+                        lineWidth: isDropTargeted ? 1.5 : 0.5
+                    )
             )
+            .scaleEffect(isDropTargeted ? 1.06 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: isDropTargeted)
         }
         .buttonStyle(.plain)
+        .dropDestination(for: String.self) { items, _ in
+            guard let onDropItemID, let raw = items.first, let uuid = UUID(uuidString: raw) else {
+                return false
+            }
+            onDropItemID(uuid)
+            return true
+        } isTargeted: { targeted in
+            if onDropItemID != nil {
+                isDropTargeted = targeted
+            }
+        }
+    }
+}
+
+// MARK: - Inline Zero-Flicker Quick-Tag Bar
+
+private struct InlineQuickTagBar: View {
+    let item: ClipItem
+    let categories: [ClipCategory]
+    let l10n: L10n
+    let onToggleCategory: (UUID) -> Void
+    let onAddCategory: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Image(systemName: "tag.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+
+                ForEach(Array(categories.enumerated()), id: \.element.id) { idx, category in
+                    let active = item.categoryIDs.contains(category.id)
+                    Button {
+                        onToggleCategory(category.id)
+                    } label: {
+                        HStack(spacing: 4) {
+                            if idx < 9 {
+                                Text("\(idx + 1)")
+                                    .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                    .foregroundStyle(active ? Color.white.opacity(0.85) : Color.secondary)
+                            }
+                            Image(systemName: active ? "checkmark" : category.symbolName)
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text(category.localizedName(using: l10n))
+                                .font(.system(size: 11, weight: active ? .semibold : .medium))
+                        }
+                        .foregroundStyle(active ? Color.white : Color.primary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(active ? category.color.swiftUIColor : Color.primary.opacity(0.08))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button(action: onAddCategory) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.primary.opacity(0.07)))
+                }
+                .buttonStyle(.plain)
+                .help(l10n.addCategory)
+
+                Button(action: onClose) {
+                    Text(l10n.done)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3.5)
+                        .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.primary.opacity(0.055))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.6)
+        )
+        .padding(.horizontal, 4)
     }
 }
 
@@ -621,12 +763,14 @@ private struct ClipRowView: View {
     let queuePosition: Int?
     let isSelected: Bool
     let isHovered: Bool
+    let isQuickTagOpen: Bool
     let categories: [ClipCategory]
     let storage: ClipStorage
     let l10n: L10n
     let onSelect: () -> Void
     let onPaste: () -> Void
     let onToggleFavorite: () -> Void
+    let onToggleQuickTag: () -> Void
     let onDelete: () -> Void
 
     @State private var thumbnail: NSImage?
@@ -674,8 +818,25 @@ private struct ClipRowView: View {
 
             Spacer(minLength: 4)
 
-            if isHovered {
+            if isHovered || isQuickTagOpen {
                 HStack(spacing: 4) {
+                    Button(action: onToggleQuickTag) {
+                        Image(systemName: (isQuickTagOpen || !categories.isEmpty) ? "tag.fill" : "tag")
+                            .font(.system(size: 11))
+                            .foregroundStyle(
+                                isQuickTagOpen
+                                    ? (isSelected ? Color.white : Color.accentColor)
+                                    : (isSelected ? Color.white.opacity(0.88) : Color.secondary)
+                            )
+                            .frame(width: 22, height: 22)
+                            .background(
+                                Circle()
+                                    .fill(isQuickTagOpen ? Color.white.opacity(isSelected ? 0.22 : 0.12) : Color.clear)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .help("\(l10n.quickTagLabel) (⌘G)")
+
                     Button(action: onToggleFavorite) {
                         Image(systemName: item.isFavorite ? "star.fill" : "star")
                             .font(.system(size: 11.5))

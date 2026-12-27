@@ -54,7 +54,7 @@
     <!-- Feature Pills -->
     <g transform="translate(0, 162)">
       <rect x="0" y="0" width="126" height="34" rx="17" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.16" />
-      <text x="63" y="22" text-anchor="middle" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="13.5" font-weight="600">⇧⌘V Instant</text>
+      <text x="63" y="22" text-anchor="middle" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="13.5" font-weight="600">⌃C Instant</text>
 
       <rect x="138" y="0" width="138" height="34" rx="17" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.16" />
       <text x="207" y="22" text-anchor="middle" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="13.5" font-weight="600">iCloud Sync</text>

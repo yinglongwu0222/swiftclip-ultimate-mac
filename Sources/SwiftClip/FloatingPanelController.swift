@@ -90,6 +90,7 @@ public final class FloatingPanelController: NSObject, NSWindowDelegate {
     public func hide(restorePreviousApp: Bool = true) {
         removeKeyMonitor()
         removeClickOutsideMonitor()
+        store.quickTagItemID = nil
         store.activeModal = nil
         panel?.orderOut(nil)
 
@@ -199,8 +200,8 @@ public final class FloatingPanelController: NSObject, NSWindowDelegate {
 
     private func desiredPanelSize() -> NSSize {
         store.settings.showPreviewPane
-            ? NSSize(width: 720, height: 472)
-            : NSSize(width: 430, height: 472)
+            ? NSSize(width: 740, height: 478)
+            : NSSize(width: 480, height: 478)
     }
 
     private func ensurePanel() -> NonActivatingClipPanel {
@@ -215,7 +216,9 @@ public final class FloatingPanelController: NSObject, NSWindowDelegate {
             defer: false
         )
         created.isFloatingPanel = true
-        created.level = .popUpMenu
+        // Use .floating (strictly below .popUpMenu) so native macOS context menus, submenus,
+        // and Pinyin IME candidate windows ALWAYS float cleanly above without z-fighting flicker.
+        created.level = .floating
         created.isOpaque = false
         created.backgroundColor = .clear
         created.hasShadow = true
@@ -364,10 +367,27 @@ public final class FloatingPanelController: NSObject, NSWindowDelegate {
         let opt = flags.contains(.option)
         let shift = flags.contains(.shift)
 
+        // When inline Quick-Tag bar is open: 1-9 toggle categories, Esc/Return closes it cleanly
+        if store.quickTagItemID != nil {
+            if event.keyCode == 53 || event.keyCode == 36 || event.keyCode == 76 {
+                store.quickTagItemID = nil
+                return true
+            }
+            if !cmd && !opt {
+                let digitMap: [UInt16: Int] = [
+                    18: 0, 19: 1, 20: 2, 21: 3, 23: 4, 22: 5, 26: 6, 28: 7, 25: 8
+                ]
+                if let catIdx = digitMap[event.keyCode], store.toggleQuickTagCategoryAtIndex(catIdx) {
+                    return true
+                }
+            }
+        }
+
         // Escape: clear search first, then dismiss panel
         if event.keyCode == 53 {
-            if !store.searchQuery.isEmpty {
+            if !store.searchQuery.isEmpty || store.selectedKindFilter != nil {
                 store.searchQuery = ""
+                store.selectedKindFilter = nil
             } else {
                 hide()
             }
@@ -410,6 +430,9 @@ public final class FloatingPanelController: NSObject, NSWindowDelegate {
             switch event.keyCode {
             case 3: // ⌘F: Toggle Favorite
                 store.toggleFavoriteSelected()
+                return true
+            case 5: // ⌘G: Toggle Inline Quick-Categorize Bar
+                store.toggleQuickTagForSelected()
                 return true
             case 51: // ⌘⌫: Delete Selected
                 store.deleteSelected()

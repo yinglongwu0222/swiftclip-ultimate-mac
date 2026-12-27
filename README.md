@@ -6,13 +6,13 @@
 
 # SwiftClip
 
-**Silky-smooth, minimalist native Apple Silicon clipboard manager — zero Electron bloat, instant `⇧⌘V` invocation from any Space or full-screen app, Favorites, Custom Categories, and conflict-free iCloud Drive Sync.**
+**Silky-smooth, minimalist native Apple Silicon clipboard manager — zero Electron bloat, instant `⌃C` invocation from any Space or full-screen app, Favorites, Custom Categories, and conflict-free iCloud Drive Sync.**
 
 Menu-Bar Native (`LSUIElement`) · Pure Swift 6 + AppKit + SwiftUI · iCloud Drive Sync · Custom Categories (`Work` / `Life` / `Personal` / Custom) · Auto-Follow System Language (`EN` / `简体中文`)
 
 <br />
 
-[![Download DMG](https://img.shields.io/badge/⚡_Download_macOS_DMG-v1.1.0-0a84ff?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest)
+[![Download DMG](https://img.shields.io/badge/⚡_Download_macOS_DMG-v1.1.1-0a84ff?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest)
 &nbsp;
 [![Platform](https://img.shields.io/badge/Apple_Silicon-macOS_14%2B-0f172a?style=for-the-badge)](#)
 &nbsp;
@@ -55,10 +55,10 @@ Most clipboard managers either feel heavy (Electron/web wrappers burning hundred
 Requires an **Apple Silicon Mac** (M1 / M2 / M3 / M4+) running **macOS 14 Sonoma or later**.
 
 ### Option 1: Prebuilt DMG *(Recommended)*
-1. Download `SwiftClip-1.1.0-arm64.dmg` from [GitHub Releases](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest).
+1. Download `SwiftClip-1.1.1-arm64.dmg` from [GitHub Releases](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest).
 2. Open the DMG and drag **SwiftClip** into **Applications**.
 3. Launch **SwiftClip** from Applications or Spotlight — it lives cleanly in your macOS Menu Bar.
-4. Press **`⇧⌘V`** anywhere to summon the clipboard HUD.
+4. Press **`⌃C`** *(Control + C)* anywhere to summon the clipboard HUD.
 5. *(Optional for 1-keystroke instant paste)* Click **Enable Auto-Paste** in the footer bar or open **Settings → General → Grant Access** to enable macOS **Accessibility** (`System Settings → Privacy & Security → Accessibility`). Without Accessibility, SwiftClip still works seamlessly in Copy-Only mode with an instant floating HUD toast.
 
 > Release bundles use ad-hoc local signing (unnotarized). If macOS Gatekeeper warns on first launch, you can inspect the full source and compile locally in seconds below.
@@ -77,12 +77,12 @@ open /Applications/SwiftClip.app
 
 ## ✨ Core Capabilities
 
-- **Instant Floating HUD (`⇧⌘V`)**: Non-activating translucent macOS vibrancy panel (`NSVisualEffectView`) that appears over any window, Space, or full-screen app without stealing focus. Choose **Active Screen Center**, **Near Mouse Cursor**, or **Below Menu Bar**.
+- **Instant Floating HUD (`⌃C`)**: Non-activating translucent macOS vibrancy panel (`NSVisualEffectView`) that appears over any window, Space, or full-screen app without stealing focus. Choose **Active Screen Center**, **Near Mouse Cursor**, or **Below Menu Bar**.
 - **Rich Content Recognition**: Captures **Plain Text**, **Rich Text (RTF/HTML)**, **URLs** (with 1-key `⌘O` open), **CSS/HEX/RGB Colors** (live color swatch + RGB preview), **Images / Screenshots** (hardware-accelerated ImageIO downsampled thumbnails for locked 120Hz ProMotion scrolling), and **Finder Files** (with native file icons & `⌘O` Reveal in Finder).
 - **Favorites & Custom Categories**:
   - Built-in **All**, **★ Favorites**, **Work / 工作**, **Life / 生活**, and **Personal / 个人** categories — automatically localized when system language switches.
   - Create unlimited custom categories with custom names, **16 SF Symbols**, and **10 native macOS accent colors**.
-  - Tag items with **1 click** directly inside the preview inspector or via context menu.
+  - Tag items effortlessly in **3 ways**: click the inline **🏷️ Tag icon** (or press **`⌘G`** + `1–9`), **drag & drop** any clip onto a category pill at the top, or 1-click directly in the Preview Inspector / context menu.
   - Favorited and categorized items are **permanently protected** from history retention pruning.
 - **Reusable Snippets (`⌘N`)**: Create and edit reusable text templates (email signatures, addresses, CLI commands, AI prompts) directly into Favorites or any category.
 - **Sub-Millisecond Bilingual Fuzzy Search**: Multi-token search across title, content, URLs, filenames, source apps, and category names (e.g. `work invoice`, `工作 发票`, or subsequence `scg` → `SwiftClipGuide`) with full macOS Pinyin IME composition safety.
@@ -103,7 +103,7 @@ Everything in SwiftClip is designed so your hands never leave the keyboard:
 
 | Shortcut | Action |
 | :--- | :--- |
-| **`⇧⌘V`** *(customizable)* | Summon / Dismiss SwiftClip from any app or full-screen Space |
+| **`⌃C`** *(customizable)* | Summon / Dismiss SwiftClip from any app or full-screen Space |
 | **Type immediately** | Instant fuzzy search (supports English, Chinese, multi-word, and subsequences) |
 | **`↑` / `↓`** | Move selection up / down |
 | **`↩` (Return)** | Paste selected item directly into active app |
@@ -112,6 +112,7 @@ Everything in SwiftClip is designed so your hands never leave the keyboard:
 | **`⌘C`** | Copy selected item to clipboard only (no auto-paste) |
 | **`Tab` / `⇧Tab`** *(or `⌘←`/`⌘→`)* | Cycle Categories (`All → Favorites → Work → Life → Personal → …`) |
 | **`⌘F`** | Toggle **Favorite** on selected item |
+| **`⌘G`** *(then `1–9`)* | Open inline **Quick-Categorize Bar** to toggle categories instantly |
 | **`⌘J`** | Add / Remove selected item in **Sequential Paste Queue** |
 | **`⌥⌘V`** *(global, customizable)* | Pop & Paste next item from **Sequential Paste Queue** in any app |
 | **`⌘R`** | Extract & Copy **OCR Text** from selected screenshot / image |

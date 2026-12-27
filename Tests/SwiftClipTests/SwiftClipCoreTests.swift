@@ -35,7 +35,7 @@ final class SwiftClipCoreTests: XCTestCase {
     }
 
     func testHotkeyConfigValidationAndFormatting() {
-        XCTAssertEqual(HotkeyConfig.default.displayString, "⇧⌘V")
+        XCTAssertEqual(HotkeyConfig.default.displayString, "⌃C")
         XCTAssertTrue(HotkeyConfig.default.isValid)
 
         // Reject Escape, bare letter, and dangerous Cmd+Q / Cmd+C / Cmd+V

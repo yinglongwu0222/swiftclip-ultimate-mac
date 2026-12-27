@@ -21,7 +21,7 @@ public struct L10n: Equatable, Sendable {
 
     // MARK: - App & General
     public var appName: String { "SwiftClip" }
-    public var searchPlaceholder: String { t("Search clipboard history, snippets, categories…", "搜索剪贴板历史、收藏或分类…") }
+    public var searchPlaceholder: String { t("Search clipboard…", "搜索剪贴板…") }
     public var emptyHistoryTitle: String { t("Clipboard is Ready", "剪贴板已就绪") }
     public var emptyHistorySubtitle: String { t("Copy text, links, colors, images, or files anywhere with ⌘C.", "在任意应用中按下 ⌘C 复制文本、链接、颜色、图片或文件。") }
     public var emptySearchTitle: String { t("No Matches", "未找到匹配内容") }
@@ -183,6 +183,13 @@ public struct L10n: Equatable, Sendable {
     public var typeFilterAll: String { t("All Types", "全部类型") }
     public var hintQueue: String { t("Queue", "入队") }
     public var hintTransform: String { t("Transform", "转换") }
+    public var quickTagLabel: String { t("Quick Categorize", "快速分类") }
+    public func categorizedToast(_ categoryName: String) -> String {
+        isChinese ? "已归类到「\(categoryName)」" : "Added to \"\(categoryName)\""
+    }
+    public func favoritedToast() -> String {
+        t("Added to Favorites", "已加入收藏")
+    }
 
     // MARK: - Settings Tabs & Options
     public var tabGeneral: String { t("General", "通用") }

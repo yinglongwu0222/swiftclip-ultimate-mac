@@ -2,6 +2,17 @@
 
 All notable changes to **SwiftClip** are documented in this file.
 
+## [1.1.1] — 2026-12-27
+
+### Fixed
+- **Zero-Flicker Categorization**: Fixed macOS context submenu flickering caused by `.popUpMenu` panel z-fighting (`NSPanel.level` moved cleanly to `.floating` strictly below system menus) and flattened context menu categories into direct 1-click toggles with no cascading submenu.
+- **Compact Mode Layout**: Expanded compact single-column width (`480 pt`) and streamlined search placeholder so header controls never clip when the preview pane is hidden.
+
+### Added
+- **Inline Quick-Tag Bar (`⌘G` & Hover Tag Button)**: Click the inline `🏷️` tag icon on any row or press `⌘G` to open a zero-flicker inline category pill bar (supports `1–9` numeric toggling and multi-category selection in one pass).
+- **Drag & Drop to Categorize**: Drag any clipboard row directly onto the top `★ Favorites`, `Work`, `Life`, `Personal`, or custom category pills to tag immediately.
+- **Default Global Shortcut Changed to `⌃C`**: Faster one-hand invocation (`Control + C`, customizable in Settings).
+
 ## [1.1.0] — 2026-12-27
 
 ### Added
