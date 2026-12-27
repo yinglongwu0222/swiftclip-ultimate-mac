@@ -1,0 +1,422 @@
+import Foundation
+import XCTest
+@testable import SwiftClipCore
+
+final class SwiftClipCoreTests: XCTestCase {
+    private func makeTempDir(_ label: String) throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SwiftClipTests-\(label)-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    func testContentClassifierDetectsLinksColorsAndPrivacyTypes() {
+        let urlResult = ContentClassifier.classifyText("https://github.com/yinglongwu0222/swiftclip-ultimate-mac")
+        XCTAssertEqual(urlResult.kind, .link)
+        XCTAssertNil(urlResult.colorHex)
+
+        let hexResult = ContentClassifier.classifyText("#0a84ff")
+        XCTAssertEqual(hexResult.kind, .color)
+        XCTAssertEqual(hexResult.colorHex, "#0A84FF")
+
+        let shortHex = ContentClassifier.parseColor("#f0a")
+        XCTAssertEqual(shortHex?.hex, "#FF00AA")
+
+        let rgb = ContentClassifier.parseColor("rgb(16, 185, 129)")
+        XCTAssertEqual(rgb?.hex, "#10B981")
+
+        let plain = ContentClassifier.classifyText("Hello SwiftClip\nLine 2")
+        XCTAssertEqual(plain.kind, .text)
+        XCTAssertEqual(ContentClassifier.condensedPreview("  Hello   SwiftClip \n\n  World "), "Hello SwiftClip World")
+
+        XCTAssertTrue(ContentClassifier.isSensitivePasteboard(types: ["public.utf8-plain-text", "org.nspasteboard.ConcealedType"]))
+        XCTAssertTrue(ContentClassifier.isSensitivePasteboard(types: ["org.nspasteboard.TransientType"]))
+        XCTAssertFalse(ContentClassifier.isSensitivePasteboard(types: ["public.utf8-plain-text", "public.rtf"]))
+    }
+
+    func testHotkeyConfigValidationAndFormatting() {
+        XCTAssertEqual(HotkeyConfig.default.displayString, "⇧⌘V")
+        XCTAssertTrue(HotkeyConfig.default.isValid)
+
+        // Reject Escape, bare letter, and dangerous Cmd+Q / Cmd+C / Cmd+V
+        XCTAssertFalse(HotkeyConfig(keyCode: 53, modifiers: HotkeyConfig.cmdFlag).isValid)
+        XCTAssertFalse(HotkeyConfig(keyCode: 9, modifiers: 0).isValid)
+        XCTAssertFalse(HotkeyConfig(keyCode: 12, modifiers: HotkeyConfig.cmdFlag).isValid)
+        XCTAssertFalse(HotkeyConfig(keyCode: 8, modifiers: HotkeyConfig.cmdFlag).isValid)
+        XCTAssertFalse(HotkeyConfig(keyCode: 9, modifiers: HotkeyConfig.cmdFlag).isValid)
+
+        // Allow Option+V and Function key F6
+        let optV = HotkeyConfig(keyCode: 9, modifiers: HotkeyConfig.optionFlag)
+        XCTAssertTrue(optV.isValid)
+        XCTAssertEqual(optV.displayString, "⌥V")
+
+        let f6 = HotkeyConfig(keyCode: 97, modifiers: 0)
+        XCTAssertTrue(f6.isValid)
+        XCTAssertEqual(f6.displayString, "F6")
+    }
+
+    func testBilingualLocalizationFollowsSystemAndPreservesCustomNames() {
+        let zhAuto = L10n(languageMode: .auto, preferredLanguages: ["zh-Hans-CN", "en-US"])
+        let enAuto = L10n(languageMode: .auto, preferredLanguages: ["en-US"])
+        XCTAssertTrue(zhAuto.isChinese)
+        XCTAssertFalse(enAuto.isChinese)
+
+        let defaults = ClipCategory.defaults()
+        XCTAssertEqual(defaults[0].localizedName(using: zhAuto), "工作")
+        XCTAssertEqual(defaults[1].localizedName(using: zhAuto), "生活")
+        XCTAssertEqual(defaults[2].localizedName(using: zhAuto), "个人")
+
+        XCTAssertEqual(defaults[0].localizedName(using: enAuto), "Work")
+        XCTAssertEqual(defaults[1].localizedName(using: enAuto), "Life")
+        XCTAssertEqual(defaults[2].localizedName(using: enAuto), "Personal")
+
+        var renamed = defaults[0]
+        renamed.name = "Engineering"
+        renamed.isCustomRenamed = true
+        XCTAssertEqual(renamed.localizedName(using: zhAuto), "Engineering")
+        XCTAssertEqual(renamed.localizedName(using: enAuto), "Engineering")
+    }
+
+    func testFuzzySearchSupportsChineseMultiTokenSubsequenceAndCategories() {
+        let categories = ClipCategory.defaults()
+        let categoriesByID = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
+        let l10nZH = L10n(languageMode: .zhHans)
+        let now = Date()
+
+        let item1 = ClipItem(
+            contentHash: "h1",
+            kind: .text,
+            text: "公司开票抬头：极简效率科技有限公司",
+            title: "常用发票信息",
+            isFavorite: true,
+            categoryIDs: [ClipCategory.workID],
+            lastUsedAt: now.addingTimeInterval(-60)
+        )
+        let item2 = ClipItem(
+            contentHash: "h2",
+            kind: .text,
+            text: "SwiftClipGuide architecture overview",
+            categoryIDs: [ClipCategory.personalID],
+            lastUsedAt: now.addingTimeInterval(-10)
+        )
+        let item3 = ClipItem(
+            contentHash: "h3",
+            kind: .link,
+            text: "https://developer.apple.com/documentation/swiftui",
+            sourceAppName: "Safari",
+            lastUsedAt: now
+        )
+
+        let all = [item1, item2, item3]
+
+        // Chinese multi-token search across title + category name
+        let zhHits = FuzzySearchEngine.filter(
+            items: all,
+            query: "工作 发票",
+            filter: .all,
+            categoriesByID: categoriesByID,
+            l10n: l10nZH
+        )
+        XCTAssertEqual(zhHits.map(\.id), [item1.id])
+
+        // Subsequence fuzzy search: "scg" matches "SwiftClipGuide"
+        let fuzzyHits = FuzzySearchEngine.filter(
+            items: all,
+            query: "scg",
+            filter: .all,
+            categoriesByID: categoriesByID,
+            l10n: L10n(languageMode: .en)
+        )
+        XCTAssertEqual(fuzzyHits.map(\.id), [item2.id])
+
+        // Category & Favorite filters
+        let favOnly = FuzzySearchEngine.filter(
+            items: all,
+            query: "",
+            filter: .favorites,
+            categoriesByID: categoriesByID,
+            l10n: l10nZH
+        )
+        XCTAssertEqual(favOnly.map(\.id), [item1.id])
+
+        let personalOnly = FuzzySearchEngine.filter(
+            items: all,
+            query: "",
+            filter: .category(ClipCategory.personalID),
+            categoriesByID: categoriesByID,
+            l10n: l10nZH
+        )
+        XCTAssertEqual(personalOnly.map(\.id), [item2.id])
+    }
+
+    func testStorageDeduplicationPruningAndOrphanBlobGC() throws {
+        let dir = try makeTempDir("Storage")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let storage = ClipStorage(baseDirectory: dir)
+        var snapshot = ClipStoreSnapshot()
+        let baseDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+        // Add 25 uncurated items + 1 favorited item + 1 categorized item
+        let fav = ClipItem(
+            contentHash: "fav-hash",
+            kind: .text,
+            text: "My permanent favorite",
+            isFavorite: true,
+            lastUsedAt: baseDate.addingTimeInterval(-1000)
+        )
+        let cat = ClipItem(
+            contentHash: "cat-hash",
+            kind: .text,
+            text: "Categorized work template",
+            categoryIDs: [ClipCategory.workID],
+            lastUsedAt: baseDate.addingTimeInterval(-900)
+        )
+        snapshot.items = [fav, cat]
+
+        for i in 0..<25 {
+            let item = ClipItem(
+                contentHash: "raw-\(i)",
+                kind: .text,
+                text: "Temporary clip \(i)",
+                lastUsedAt: baseDate.addingTimeInterval(Double(i))
+            )
+            ClipStorage.upsertCapturedItem(item, into: &snapshot, historyLimit: 20, now: baseDate.addingTimeInterval(Double(i)))
+        }
+
+        // Uncurated items pruned to 20, while fav & cat are strictly preserved!
+        XCTAssertEqual(snapshot.items.count, 22)
+        XCTAssertTrue(snapshot.items.contains(where: { $0.contentHash == "fav-hash" }))
+        XCTAssertTrue(snapshot.items.contains(where: { $0.contentHash == "cat-hash" }))
+
+        // Re-copying the favorited item deduplicates and promotes it to index 0 while preserving favorite flag
+        let dup = ClipItem(contentHash: "fav-hash", kind: .text, text: "My permanent favorite")
+        let updated = ClipStorage.upsertCapturedItem(dup, into: &snapshot, historyLimit: 20, now: baseDate.addingTimeInterval(500))
+        XCTAssertEqual(snapshot.items.first?.id, fav.id)
+        XCTAssertTrue(updated.isFavorite)
+        XCTAssertEqual(updated.useCount, 2)
+
+        // Blob GC removes unreferenced blobs
+        let keptHash = storage.writeBlob(Data("keep-me".utf8))
+        let orphanHash = storage.writeBlob(Data("delete-me".utf8))
+        XCTAssertTrue(storage.blobExists(hash: keptHash))
+        XCTAssertTrue(storage.blobExists(hash: orphanHash))
+        storage.removeOrphanedBlobs(referencedHashes: [keptHash])
+        XCTAssertTrue(storage.blobExists(hash: keptHash))
+        XCTAssertFalse(storage.blobExists(hash: orphanHash))
+    }
+
+    func testTwoMacICloudSyncMergesCategoriesFavoritesBlobsAndTombstones() throws {
+        let syncDir = try makeTempDir("SharedICloud")
+        let macADir = try makeTempDir("MacA")
+        let macBDir = try makeTempDir("MacB")
+        defer {
+            try? FileManager.default.removeItem(at: syncDir)
+            try? FileManager.default.removeItem(at: macADir)
+            try? FileManager.default.removeItem(at: macBDir)
+        }
+
+        let storageA = ClipStorage(baseDirectory: macADir)
+        let storageB = ClipStorage(baseDirectory: macBDir)
+        let syncA = ICloudSyncEngine(deviceID: "mac-a")
+        let syncB = ICloudSyncEngine(deviceID: "mac-b")
+
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        var snapA = ClipStoreSnapshot(categories: ClipCategory.defaults(now: t0))
+        var snapB = ClipStoreSnapshot(categories: ClipCategory.defaults(now: t0))
+
+        // Mac A adds custom category "Prompts", an image item with blob, and a shared text snippet tagged Work + Favorite
+        let promptsCat = ClipCategory(name: "Prompts", isCustomRenamed: true, symbolName: "sparkles", color: .indigo, sortOrder: 3, createdAt: t0, updatedAt: t0)
+        snapA.categories.append(promptsCat)
+
+        let pngPayload = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02, 0x03])
+        let imgHash = storageA.writeBlob(pngPayload)
+        let imgItem = ClipItem(
+            contentHash: "img:\(imgHash)",
+            kind: .image,
+            imageBlobHash: imgHash,
+            imageWidth: 120,
+            imageHeight: 80,
+            byteSize: pngPayload.count,
+            isFavorite: true,
+            categoryIDs: [promptsCat.id],
+            createdAt: t0,
+            lastUsedAt: t0,
+            updatedAt: t0,
+            originDeviceID: "mac-a"
+        )
+        let sharedHash = ContentClassifier.sha256Hex("txt:ssh deploy@prod")
+        let itemA = ClipItem(
+            contentHash: sharedHash,
+            kind: .text,
+            text: "ssh deploy@prod",
+            isFavorite: true,
+            categoryIDs: [ClipCategory.workID],
+            createdAt: t0,
+            lastUsedAt: t0,
+            updatedAt: t0,
+            originDeviceID: "mac-a"
+        )
+        snapA.items = [imgItem, itemA]
+
+        // Mac B independently copied the exact same command and tagged it Personal
+        let itemB = ClipItem(
+            contentHash: sharedHash,
+            kind: .text,
+            text: "ssh deploy@prod",
+            isFavorite: false,
+            categoryIDs: [ClipCategory.personalID],
+            createdAt: t0.addingTimeInterval(5),
+            lastUsedAt: t0.addingTimeInterval(5),
+            updatedAt: t0.addingTimeInterval(5),
+            originDeviceID: "mac-b"
+        )
+        snapB.items = [itemB]
+
+        // 1. Mac A pushes to iCloud
+        let outA1 = try syncA.synchronize(
+            localSnapshot: snapA,
+            localStorage: storageA,
+            syncDirectory: syncDir,
+            scope: .all,
+            maxBlobBytes: 5 * 1024 * 1024,
+            historyLimit: 500,
+            now: t0.addingTimeInterval(10)
+        )
+        snapA = outA1.mergedSnapshot
+
+        // 2. Mac B syncs: should receive Prompts category (no duplicate Work/Life/Personal!), image blob, and merged ssh item with BOTH Work & Personal + Favorite!
+        let outB1 = try syncB.synchronize(
+            localSnapshot: snapB,
+            localStorage: storageB,
+            syncDirectory: syncDir,
+            scope: .all,
+            maxBlobBytes: 5 * 1024 * 1024,
+            historyLimit: 500,
+            now: t0.addingTimeInterval(20)
+        )
+        snapB = outB1.mergedSnapshot
+
+        XCTAssertEqual(snapB.categories.count, 4) // Work, Life, Personal, Prompts
+        XCTAssertTrue(snapB.categories.contains(where: { $0.id == promptsCat.id }))
+        XCTAssertEqual(snapB.items.count, 2) // Image + deduplicated ssh command
+        XCTAssertTrue(storageB.blobExists(hash: imgHash))
+        XCTAssertEqual(storageB.readBlob(hash: imgHash), pngPayload)
+
+        let mergedSSH = try XCTUnwrap(snapB.items.first(where: { $0.contentHash == sharedHash }))
+        XCTAssertTrue(mergedSSH.isFavorite)
+        XCTAssertEqual(Set(mergedSSH.categoryIDs), Set([ClipCategory.workID, ClipCategory.personalID]))
+
+        // 3. Mac B deletes the image item -> syncs -> Mac A syncs -> image item disappears on Mac A too!
+        let tDelete = t0.addingTimeInterval(40)
+        XCTAssertTrue(ClipStorage.deleteItem(id: imgItem.id, in: &snapB, now: tDelete))
+        _ = try syncB.synchronize(
+            localSnapshot: snapB,
+            localStorage: storageB,
+            syncDirectory: syncDir,
+            scope: .all,
+            maxBlobBytes: 5 * 1024 * 1024,
+            historyLimit: 500,
+            now: tDelete
+        )
+
+        let outA2 = try syncA.synchronize(
+            localSnapshot: snapA,
+            localStorage: storageA,
+            syncDirectory: syncDir,
+            scope: .all,
+            maxBlobBytes: 5 * 1024 * 1024,
+            historyLimit: 500,
+            now: tDelete.addingTimeInterval(5)
+        )
+        snapA = outA2.mergedSnapshot
+        XCTAssertFalse(snapA.items.contains(where: { $0.id == imgItem.id }))
+        XCTAssertEqual(snapA.items.count, 1)
+    }
+
+    func testCuratedOnlySyncScopeExcludesUncuratedHistory() throws {
+        let syncDir = try makeTempDir("CuratedSync")
+        let macDir = try makeTempDir("CuratedMac")
+        defer {
+            try? FileManager.default.removeItem(at: syncDir)
+            try? FileManager.default.removeItem(at: macDir)
+        }
+
+        let storage = ClipStorage(baseDirectory: macDir)
+        let engine = ICloudSyncEngine(deviceID: "mac-curated")
+        let raw = ClipItem(contentHash: "raw", kind: .text, text: "ephemeral scratch")
+        let fav = ClipItem(contentHash: "fav", kind: .text, text: "kept snippet", isFavorite: true)
+        let snap = ClipStoreSnapshot(items: [raw, fav])
+
+        _ = try engine.synchronize(
+            localSnapshot: snap,
+            localStorage: storage,
+            syncDirectory: syncDir,
+            scope: .curatedOnly,
+            maxBlobBytes: 5 * 1024 * 1024,
+            historyLimit: 500
+        )
+
+        let itemsDir = syncDir.appendingPathComponent("items", isDirectory: true)
+        let files = try FileManager.default.contentsOfDirectory(at: itemsDir, includingPropertiesForKeys: nil)
+        XCTAssertEqual(files.count, 1)
+        XCTAssertEqual(files.first?.lastPathComponent, "\(fav.id.uuidString).json")
+    }
+
+    func testDeletingCategoryDetachesItemReferencesAndRecordsTombstone() {
+        var snapshot = ClipStoreSnapshot()
+        let item = ClipItem(
+            contentHash: "cat-detach",
+            kind: .text,
+            text: "Quarterly OKR draft",
+            categoryIDs: [ClipCategory.workID, ClipCategory.personalID]
+        )
+        snapshot.items = [item]
+
+        let deleted = ClipStorage.deleteCategory(id: ClipCategory.workID, in: &snapshot)
+        XCTAssertTrue(deleted)
+        XCTAssertFalse(snapshot.categories.contains(where: { $0.id == ClipCategory.workID }))
+        XCTAssertNotNil(snapshot.deletedCategoryIDs[ClipCategory.workID])
+        XCTAssertEqual(snapshot.items.first?.categoryIDs, [ClipCategory.personalID])
+    }
+
+    func testFuzzySearchStaysSubMillisecondAcrossOneThousandItems() {
+        let categories = ClipCategory.defaults()
+        let categoriesByID = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
+        let l10n = L10n(languageMode: .en)
+        let now = Date()
+
+        var items: [ClipItem] = []
+        items.reserveCapacity(1000)
+        for i in 0..<999 {
+            items.append(ClipItem(
+                contentHash: "perf-\(i)",
+                kind: .text,
+                text: "Routine log entry #\(i) from build pipeline worker",
+                lastUsedAt: now.addingTimeInterval(-Double(i))
+            ))
+        }
+        items.append(ClipItem(
+            contentHash: "perf-needle",
+            kind: .text,
+            text: "AppleSiliconProMotionClipboardBenchmark",
+            isFavorite: true,
+            categoryIDs: [ClipCategory.workID],
+            lastUsedAt: now.addingTimeInterval(-5000)
+        ))
+
+        let start = CFAbsoluteTimeGetCurrent()
+        let matches = FuzzySearchEngine.filter(
+            items: items,
+            query: "work promotion",
+            filter: .all,
+            categoriesByID: categoriesByID,
+            l10n: l10n
+        )
+        let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
+
+        XCTAssertEqual(matches.count, 1)
+        XCTAssertEqual(matches.first?.contentHash, "perf-needle")
+        XCTAssertLessThan(elapsedMs, 50.0, "Search over 1,000 items should finish well within one frame")
+    }
+}

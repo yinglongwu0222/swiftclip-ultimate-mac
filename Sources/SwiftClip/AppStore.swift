@@ -1,0 +1,632 @@
+import AppKit
+import Combine
+import Foundation
+import ServiceManagement
+import SwiftClipCore
+
+public enum EditorModal: Identifiable, Equatable {
+    case newSnippet(preselectedCategoryID: UUID?)
+    case editItem(ClipItem)
+    case newCategory
+    case editCategory(ClipCategory)
+
+    public var id: String {
+        switch self {
+        case .newSnippet(let cid): return "new-snippet-\(cid?.uuidString ?? "none")"
+        case .editItem(let item): return "edit-item-\(item.id.uuidString)"
+        case .newCategory: return "new-category"
+        case .editCategory(let cat): return "edit-category-\(cat.id.uuidString)"
+        }
+    }
+}
+
+@MainActor
+public final class AppStore: ObservableObject {
+    public let storage: ClipStorage
+    public let deviceID: String
+    public let monitor: ClipboardMonitor
+    public let hotkeyManager: GlobalHotkeyManager
+    public let syncCoordinator: SyncCoordinator
+
+    @Published public private(set) var snapshot: ClipStoreSnapshot
+    @Published public var settings: ClipSettings
+    @Published public private(set) var syncStatus: SyncStatus = .disabled
+    @Published public var isMonitoringPaused: Bool = false {
+        didSet { monitor.isPaused = isMonitoringPaused }
+    }
+    @Published public private(set) var hasAccessibilityPermission: Bool = PasteController.isAccessibilityTrusted()
+
+    // Panel UI State
+    @Published public var searchQuery: String = "" {
+        didSet { recomputeFilteredItems(keepSelectionIfPresent: true) }
+    }
+    @Published public var selectedFilter: CategoryFilter = .all {
+        didSet { recomputeFilteredItems(keepSelectionIfPresent: false) }
+    }
+    @Published public private(set) var filteredItems: [ClipItem] = []
+    @Published public var selectedItemID: UUID?
+    @Published public var activeModal: EditorModal?
+    @Published public var focusSearchToken: Int = 0
+    @Published public private(set) var diskUsageBytes: Int64 = 0
+    @Published public private(set) var lastCapturePulse: Date = .distantPast
+
+    public var onRequestHidePanel: (() -> Void)?
+    public var onRequestTogglePanel: (() -> Void)?
+    public var onRequestOpenSettings: (() -> Void)?
+    public var onShowFloatingToast: ((String) -> Void)?
+
+    private var accessibilityPollTimer: Timer?
+    private var saveWorkItem: DispatchWorkItem?
+
+    public init(storage: ClipStorage = ClipStorage()) {
+        self.storage = storage
+        let loadedSettings = storage.loadSettings()
+        var initialSettings = loadedSettings
+        if !ICloudSyncEngine.isICloudDriveAvailable() && initialSettings.customSyncFolderPath == nil {
+            initialSettings.iCloudSyncEnabled = false
+        }
+        self.settings = initialSettings
+        self.snapshot = storage.loadSnapshot()
+
+        let defaultsKey = "dev.yinglongwu.swiftclip.deviceID"
+        if let savedID = UserDefaults.standard.string(forKey: defaultsKey), !savedID.isEmpty {
+            self.deviceID = savedID
+        } else {
+            let created = UUID().uuidString
+            UserDefaults.standard.set(created, forKey: defaultsKey)
+            self.deviceID = created
+        }
+
+        self.monitor = ClipboardMonitor(
+            storage: storage,
+            deviceID: deviceID,
+            settingsProvider: { initialSettings }
+        )
+        self.hotkeyManager = GlobalHotkeyManager()
+        self.syncCoordinator = SyncCoordinator(
+            deviceID: deviceID,
+            storage: storage,
+            snapshotProvider: { ClipStoreSnapshot() },
+            settingsProvider: { initialSettings }
+        )
+
+        self.monitor.settingsProvider = { [weak self] in
+            MainActor.assumeIsolated {
+                self?.settings ?? ClipSettings()
+            }
+        }
+        self.syncCoordinator.snapshotProvider = { [weak self] in
+            MainActor.assumeIsolated {
+                self?.snapshot ?? ClipStoreSnapshot()
+            }
+        }
+        self.syncCoordinator.settingsProvider = { [weak self] in
+            MainActor.assumeIsolated {
+                self?.settings ?? ClipSettings()
+            }
+        }
+
+        self.monitor.onCapture = { [weak self] captured in
+            Task { @MainActor in
+                self?.handleCapturedItem(captured)
+            }
+        }
+        self.syncCoordinator.onStatusChange = { [weak self] status in
+            Task { @MainActor in
+                self?.syncStatus = status
+            }
+        }
+        self.syncCoordinator.onRemoteMerge = { [weak self] merged in
+            Task { @MainActor in
+                self?.applyRemoteMergedSnapshot(merged)
+            }
+        }
+
+        self.recomputeFilteredItems(keepSelectionIfPresent: false)
+        self.refreshDiskUsage()
+        self.startRuntimeServices()
+    }
+
+    private func startRuntimeServices() {
+        monitor.start()
+        registerConfiguredHotkey()
+        if settings.iCloudSyncEnabled {
+            syncCoordinator.start()
+        } else {
+            syncStatus = ICloudSyncEngine.isICloudDriveAvailable() ? .disabled : .unavailable
+        }
+        startAccessibilityMonitor()
+    }
+
+    // MARK: - Localization & Lookups
+
+    public var l10n: L10n {
+        L10n(languageMode: settings.languageMode)
+    }
+
+    public var categories: [ClipCategory] {
+        snapshot.categories.sorted { lhs, rhs in
+            if lhs.sortOrder != rhs.sortOrder { return lhs.sortOrder < rhs.sortOrder }
+            return lhs.createdAt < rhs.createdAt
+        }
+    }
+
+    public var categoriesByID: [UUID: ClipCategory] {
+        Dictionary(uniqueKeysWithValues: snapshot.categories.map { ($0.id, $0) })
+    }
+
+    public var selectedItem: ClipItem? {
+        guard let id = selectedItemID else { return filteredItems.first }
+        return filteredItems.first(where: { $0.id == id }) ?? filteredItems.first
+    }
+
+    public var favoriteCount: Int {
+        snapshot.items.filter(\.isFavorite).count
+    }
+
+    public func itemCount(for categoryID: UUID) -> Int {
+        snapshot.items.filter { $0.categoryIDs.contains(categoryID) }.count
+    }
+
+    // MARK: - Hotkey & Accessibility
+
+    @discardableResult
+    public func registerConfiguredHotkey() -> Bool {
+        hotkeyManager.register(config: settings.hotkey) { [weak self] in
+            Task { @MainActor in
+                self?.onRequestTogglePanel?()
+            }
+        }
+    }
+
+    private func startAccessibilityMonitor() {
+        accessibilityPollTimer?.invalidate()
+        accessibilityPollTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            let trusted = PasteController.isAccessibilityTrusted()
+            Task { @MainActor in
+                if self?.hasAccessibilityPermission != trusted {
+                    self?.hasAccessibilityPermission = trusted
+                }
+            }
+        }
+    }
+
+    public func refreshAccessibilityPermission() {
+        hasAccessibilityPermission = PasteController.isAccessibilityTrusted()
+    }
+
+    public func requestAccessibilityAccess() {
+        PasteController.requestAccessibilityPermission()
+    }
+
+    // MARK: - Panel Preparation & Navigation
+
+    public func preparePanelForShow() {
+        refreshAccessibilityPermission()
+        searchQuery = ""
+        activeModal = nil
+        recomputeFilteredItems(keepSelectionIfPresent: false)
+        focusSearchToken &+= 1
+    }
+
+    public func recomputeFilteredItems(keepSelectionIfPresent: Bool) {
+        let next = FuzzySearchEngine.filter(
+            items: snapshot.items,
+            query: searchQuery,
+            filter: selectedFilter,
+            categoriesByID: categoriesByID,
+            l10n: l10n
+        )
+        filteredItems = next
+
+        if keepSelectionIfPresent, let currentID = selectedItemID, next.contains(where: { $0.id == currentID }) {
+            return
+        }
+        selectedItemID = next.first?.id
+    }
+
+    public func selectNext() {
+        guard !filteredItems.isEmpty else { return }
+        guard let currentID = selectedItemID,
+              let idx = filteredItems.firstIndex(where: { $0.id == currentID }) else {
+            selectedItemID = filteredItems.first?.id
+            return
+        }
+        let nextIdx = (idx + 1) % filteredItems.count
+        selectedItemID = filteredItems[nextIdx].id
+    }
+
+    public func selectPrevious() {
+        guard !filteredItems.isEmpty else { return }
+        guard let currentID = selectedItemID,
+              let idx = filteredItems.firstIndex(where: { $0.id == currentID }) else {
+            selectedItemID = filteredItems.last?.id
+            return
+        }
+        let prevIdx = (idx - 1 + filteredItems.count) % filteredItems.count
+        selectedItemID = filteredItems[prevIdx].id
+    }
+
+    public func cycleFilter(forward: Bool) {
+        var filters: [CategoryFilter] = [.all, .favorites]
+        filters.append(contentsOf: categories.map { .category($0.id) })
+        guard let currentIdx = filters.firstIndex(of: selectedFilter) else {
+            selectedFilter = .all
+            return
+        }
+        let nextIdx = forward
+            ? (currentIdx + 1) % filters.count
+            : (currentIdx - 1 + filters.count) % filters.count
+        selectedFilter = filters[nextIdx]
+    }
+
+    // MARK: - Clipboard Capture & Pasting
+
+    private func handleCapturedItem(_ captured: ClipItem) {
+        ClipStorage.upsertCapturedItem(
+            captured,
+            into: &snapshot,
+            historyLimit: settings.historyLimit
+        )
+        lastCapturePulse = Date()
+        persistAndScheduleSync()
+        recomputeFilteredItems(keepSelectionIfPresent: true)
+    }
+
+    public func activateItem(
+        _ item: ClipItem,
+        forcePlainText: Bool = false,
+        copyOnly: Bool = false
+    ) {
+        let usePlainText = forcePlainText || settings.pastePlainTextByDefault
+        let changeCount = PasteController.writeToPasteboard(
+            item: item,
+            storage: storage,
+            asPlainText: usePlainText
+        )
+        monitor.suppressNextChangeCount(changeCount)
+
+        // Bump usage metadata
+        if let idx = snapshot.items.firstIndex(where: { $0.id == item.id }) {
+            let now = Date()
+            snapshot.items[idx].lastUsedAt = now
+            snapshot.items[idx].updatedAt = now
+            snapshot.items[idx].useCount += 1
+            let moved = snapshot.items.remove(at: idx)
+            snapshot.items.insert(moved, at: 0)
+            persistAndScheduleSync()
+            recomputeFilteredItems(keepSelectionIfPresent: false)
+        }
+
+        let canAutoPaste = !copyOnly && settings.autoPasteEnabled && PasteController.isAccessibilityTrusted()
+        onRequestHidePanel?()
+
+        if canAutoPaste {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(40)) {
+                PasteController.synthesizeCommandV()
+            }
+        } else {
+            let message = usePlainText ? l10n.plainCopiedToast : l10n.copiedToast
+            onShowFloatingToast?(message)
+        }
+    }
+
+    public func pasteSelected(forcePlainText: Bool = false, copyOnly: Bool = false) {
+        guard let item = selectedItem else { return }
+        activateItem(item, forcePlainText: forcePlainText, copyOnly: copyOnly)
+    }
+
+    public func pasteAtIndex(_ index: Int, forcePlainText: Bool = false) {
+        guard index >= 0, index < filteredItems.count else { return }
+        activateItem(filteredItems[index], forcePlainText: forcePlainText)
+    }
+
+    // MARK: - Item Curation (Favorites, Categories, Snippets, Editing)
+
+    public func toggleFavorite(itemID: UUID) {
+        guard let idx = snapshot.items.firstIndex(where: { $0.id == itemID }) else { return }
+        snapshot.items[idx].isFavorite.toggle()
+        snapshot.items[idx].updatedAt = Date()
+        persistAndScheduleSync()
+        recomputeFilteredItems(keepSelectionIfPresent: true)
+    }
+
+    public func toggleFavoriteSelected() {
+        guard let item = selectedItem else { return }
+        toggleFavorite(itemID: item.id)
+    }
+
+    public func toggleCategory(itemID: UUID, categoryID: UUID) {
+        guard let idx = snapshot.items.firstIndex(where: { $0.id == itemID }) else { return }
+        if snapshot.items[idx].categoryIDs.contains(categoryID) {
+            snapshot.items[idx].categoryIDs.removeAll { $0 == categoryID }
+        } else {
+            snapshot.items[idx].categoryIDs.append(categoryID)
+        }
+        snapshot.items[idx].updatedAt = Date()
+        persistAndScheduleSync()
+        recomputeFilteredItems(keepSelectionIfPresent: true)
+    }
+
+    public func createManualSnippet(
+        title: String,
+        content: String,
+        isFavorite: Bool,
+        categoryIDs: [UUID]
+    ) {
+        let trimmedContent = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedContent.isEmpty else { return }
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let classified = ContentClassifier.classifyText(content, hasRichData: false)
+        let now = Date()
+
+        let item = ClipItem(
+            contentHash: ContentClassifier.sha256Hex("txt:\(content)"),
+            kind: classified.kind,
+            text: content,
+            title: trimmedTitle.isEmpty ? nil : trimmedTitle,
+            byteSize: content.utf8.count,
+            colorHex: classified.colorHex,
+            sourceAppName: nil,
+            sourceBundleID: nil,
+            isFavorite: isFavorite,
+            categoryIDs: categoryIDs,
+            createdAt: now,
+            lastUsedAt: now,
+            updatedAt: now,
+            useCount: 1,
+            originDeviceID: deviceID
+        )
+
+        if let existingIdx = snapshot.items.firstIndex(where: { $0.contentHash == item.contentHash }) {
+            snapshot.items[existingIdx].title = item.title ?? snapshot.items[existingIdx].title
+            snapshot.items[existingIdx].isFavorite = snapshot.items[existingIdx].isFavorite || isFavorite
+            let mergedCats = Set(snapshot.items[existingIdx].categoryIDs).union(categoryIDs)
+            snapshot.items[existingIdx].categoryIDs = Array(mergedCats)
+            snapshot.items[existingIdx].lastUsedAt = now
+            snapshot.items[existingIdx].updatedAt = now
+            let moved = snapshot.items.remove(at: existingIdx)
+            snapshot.items.insert(moved, at: 0)
+            selectedItemID = moved.id
+        } else {
+            snapshot.items.insert(item, at: 0)
+            selectedItemID = item.id
+        }
+
+        persistAndScheduleSync()
+        recomputeFilteredItems(keepSelectionIfPresent: true)
+    }
+
+    public func updateItem(
+        id: UUID,
+        title: String,
+        content: String?,
+        isFavorite: Bool,
+        categoryIDs: [UUID]
+    ) {
+        guard let idx = snapshot.items.firstIndex(where: { $0.id == id }) else { return }
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        snapshot.items[idx].title = trimmedTitle.isEmpty ? nil : trimmedTitle
+        snapshot.items[idx].isFavorite = isFavorite
+        snapshot.items[idx].categoryIDs = categoryIDs
+
+        if let content, snapshot.items[idx].kind != .image && snapshot.items[idx].kind != .file {
+            let classified = ContentClassifier.classifyText(content, hasRichData: snapshot.items[idx].richDataBlobHash != nil)
+            snapshot.items[idx].text = content
+            snapshot.items[idx].kind = classified.kind
+            snapshot.items[idx].colorHex = classified.colorHex
+            snapshot.items[idx].contentHash = ContentClassifier.sha256Hex("txt:\(content)")
+            snapshot.items[idx].byteSize = content.utf8.count
+        }
+        snapshot.items[idx].updatedAt = Date()
+        persistAndScheduleSync()
+        recomputeFilteredItems(keepSelectionIfPresent: true)
+    }
+
+    public func deleteItem(id: UUID) {
+        let prevIndex = filteredItems.firstIndex(where: { $0.id == id })
+        guard ClipStorage.deleteItem(id: id, in: &snapshot) else { return }
+        persistAndScheduleSync(runBlobGC: true)
+        recomputeFilteredItems(keepSelectionIfPresent: false)
+        if let prevIndex, !filteredItems.isEmpty {
+            let targetIndex = min(prevIndex, filteredItems.count - 1)
+            selectedItemID = filteredItems[targetIndex].id
+        }
+    }
+
+    public func deleteSelected() {
+        guard let item = selectedItem else { return }
+        deleteItem(id: item.id)
+    }
+
+    public func clearUnfavoritedHistory() {
+        _ = ClipStorage.clearUncuratedHistory(in: &snapshot)
+        persistAndScheduleSync(runBlobGC: true)
+        recomputeFilteredItems(keepSelectionIfPresent: false)
+    }
+
+    public func openSelectedTarget() {
+        guard let item = selectedItem else { return }
+        switch item.kind {
+        case .link:
+            if let raw = item.text?.trimmingCharacters(in: .whitespacesAndNewlines),
+               let url = URL(string: raw) {
+                NSWorkspace.shared.open(url)
+                onRequestHidePanel?()
+            }
+        case .file:
+            let urls = item.filePaths.map { URL(fileURLWithPath: $0) }
+            if !urls.isEmpty {
+                NSWorkspace.shared.activateFileViewerSelecting(urls)
+                onRequestHidePanel?()
+            }
+        default:
+            break
+        }
+    }
+
+    // MARK: - Category CRUD
+
+    public func createCategory(name: String, symbolName: String, color: ClipCategoryColor) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let nextOrder = (snapshot.categories.map(\.sortOrder).max() ?? -1) + 1
+        let now = Date()
+        let category = ClipCategory(
+            name: trimmed,
+            builtInKey: nil,
+            isCustomRenamed: true,
+            symbolName: symbolName,
+            color: color,
+            sortOrder: nextOrder,
+            createdAt: now,
+            updatedAt: now
+        )
+        snapshot.categories.append(category)
+        snapshot.deletedCategoryIDs.removeValue(forKey: category.id)
+        persistAndScheduleSync()
+        selectedFilter = .category(category.id)
+    }
+
+    public func updateCategory(id: UUID, name: String, symbolName: String, color: ClipCategoryColor) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let idx = snapshot.categories.firstIndex(where: { $0.id == id }) else { return }
+        let existingDisplay = snapshot.categories[idx].localizedName(using: l10n)
+        if trimmed != existingDisplay {
+            snapshot.categories[idx].name = trimmed
+            snapshot.categories[idx].isCustomRenamed = true
+        }
+        snapshot.categories[idx].symbolName = symbolName
+        snapshot.categories[idx].color = color
+        snapshot.categories[idx].updatedAt = Date()
+        persistAndScheduleSync()
+        recomputeFilteredItems(keepSelectionIfPresent: true)
+    }
+
+    public func deleteCategory(id: UUID) {
+        guard ClipStorage.deleteCategory(id: id, in: &snapshot) else { return }
+        if selectedFilter == .category(id) {
+            selectedFilter = .all
+        }
+        persistAndScheduleSync()
+        recomputeFilteredItems(keepSelectionIfPresent: true)
+    }
+
+    public func moveCategory(id: UUID, direction: Int) {
+        var ordered = categories
+        guard let idx = ordered.firstIndex(where: { $0.id == id }) else { return }
+        let target = idx + direction
+        guard target >= 0, target < ordered.count else { return }
+        ordered.swapAt(idx, target)
+        let now = Date()
+        for (i, var cat) in ordered.enumerated() {
+            cat.sortOrder = i
+            cat.updatedAt = now
+            ordered[i] = cat
+        }
+        snapshot.categories = ordered
+        persistAndScheduleSync()
+    }
+
+    // MARK: - Settings Updates
+
+    public func updateSettings(_ mutate: (inout ClipSettings) -> Void) {
+        let oldSettings = settings
+        var updated = settings
+        mutate(&updated)
+        settings = updated
+        storage.saveSettings(updated)
+
+        if updated.hotkey != oldSettings.hotkey {
+            _ = registerConfiguredHotkey()
+        }
+        if updated.historyLimit != oldSettings.historyLimit {
+            ClipStorage.pruneHistory(in: &snapshot, limit: updated.historyLimit)
+            persistAndScheduleSync(runBlobGC: true)
+        }
+        if updated.launchAtLogin != oldSettings.launchAtLogin {
+            applyLaunchAtLogin(enabled: updated.launchAtLogin)
+        }
+        if updated.iCloudSyncEnabled != oldSettings.iCloudSyncEnabled
+            || updated.syncScope != oldSettings.syncScope
+            || updated.customSyncFolderPath != oldSettings.customSyncFolderPath {
+            if updated.iCloudSyncEnabled {
+                syncCoordinator.start()
+                syncCoordinator.syncNow()
+            } else {
+                syncCoordinator.stop()
+                syncStatus = .disabled
+            }
+        }
+        recomputeFilteredItems(keepSelectionIfPresent: true)
+    }
+
+    public func triggerManualSync() {
+        syncCoordinator.syncNow()
+    }
+
+    public func revealSyncFolderInFinder() {
+        guard let url = ICloudSyncEngine.resolveSyncDirectory(customFolderPath: settings.customSyncFolderPath) else {
+            return
+        }
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(url)
+    }
+
+    private func applyLaunchAtLogin(enabled: Bool) {
+        if #available(macOS 13.0, *) {
+            do {
+                if enabled {
+                    try SMAppService.mainApp.register()
+                } else {
+                    try SMAppService.mainApp.unregister()
+                }
+            } catch {
+                // Ad-hoc builds launched outside /Applications may reject SMAppService; keep preference non-fatal.
+            }
+        }
+    }
+
+    // MARK: - Persistence & Sync Bridging
+
+    private func applyRemoteMergedSnapshot(_ merged: ClipStoreSnapshot) {
+        snapshot = merged
+        storage.saveSnapshot(merged)
+        recomputeFilteredItems(keepSelectionIfPresent: true)
+        refreshDiskUsage()
+    }
+
+    private func persistAndScheduleSync(runBlobGC: Bool = false) {
+        let currentSnapshot = snapshot
+        let storage = self.storage
+        saveWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            storage.saveSnapshot(currentSnapshot)
+            if runBlobGC {
+                let referenced = Set(currentSnapshot.items.flatMap(\.referencedBlobHashes))
+                storage.removeOrphanedBlobs(referencedHashes: referenced)
+            }
+            let bytes = storage.totalDiskUsageBytes()
+            Task { @MainActor in
+                self?.diskUsageBytes = bytes
+            }
+        }
+        saveWorkItem = work
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .milliseconds(80), execute: work)
+
+        if settings.iCloudSyncEnabled {
+            syncCoordinator.scheduleSync(delayMilliseconds: 350)
+        }
+    }
+
+    public func refreshDiskUsage() {
+        let storage = self.storage
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let bytes = storage.totalDiskUsageBytes()
+            Task { @MainActor in
+                self?.diskUsageBytes = bytes
+            }
+        }
+    }
+}
