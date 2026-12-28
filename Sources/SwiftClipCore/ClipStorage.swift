@@ -71,6 +71,10 @@ public final class ClipStorage: @unchecked Sendable {
             if lhs.sortOrder != rhs.sortOrder { return lhs.sortOrder < rhs.sortOrder }
             return lhs.createdAt < rhs.createdAt
         }
+        // Auto-heal legacy multi-bucket conflicts so every item belongs cleanly to at most one bucket
+        for i in decoded.items.indices {
+            decoded.items[i].normalizeExclusiveBucket()
+        }
         decoded.items.sort { $0.lastUsedAt > $1.lastUsedAt }
         return decoded
     }
@@ -292,7 +296,7 @@ public final class ClipStorage: @unchecked Sendable {
         return removed
     }
 
-    /// Removes non-favorited items inside a specific category (favorites are NEVER removed).
+    /// Removes all items inside a specific category folder (exclusive move model).
     public static func clearNonFavoritedInCategory(
         categoryID: UUID,
         in snapshot: inout ClipStoreSnapshot,
@@ -300,7 +304,7 @@ public final class ClipStorage: @unchecked Sendable {
     ) -> [ClipItem] {
         var removed: [ClipItem] = []
         snapshot.items.removeAll { item in
-            guard item.categoryIDs.contains(categoryID), !item.isFavorite else {
+            guard item.primaryCategoryID == categoryID, !item.isFavorite else {
                 return false
             }
             removed.append(item)

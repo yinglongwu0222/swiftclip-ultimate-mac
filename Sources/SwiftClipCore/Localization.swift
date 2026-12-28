@@ -183,12 +183,14 @@ public struct L10n: Equatable, Sendable {
     public var typeFilterAll: String { t("All Types", "全部类型") }
     public var hintQueue: String { t("Queue", "入队") }
     public var hintTransform: String { t("Transform", "转换") }
-    public var quickTagLabel: String { t("Quick Categorize", "快速分类") }
+    public var quickTagLabel: String { t("Move to Category", "移动到分类") }
+    public var uncategorizedLabel: String { t("Uncategorized (All)", "不分类（仅全部）") }
+    public var removeFromCategoryLabel: String { t("Remove from Category", "移出当前分类") }
     public func categorizedToast(_ categoryName: String) -> String {
-        isChinese ? "已归类到「\(categoryName)」" : "Added to \"\(categoryName)\""
+        isChinese ? "已移至「\(categoryName)」" : "Moved to \"\(categoryName)\""
     }
     public func favoritedToast() -> String {
-        t("Added to Favorites", "已加入收藏")
+        t("Moved to Favorites", "已移至「收藏」")
     }
 
     // MARK: - Click Mode, Direct Type & Bulk Delete

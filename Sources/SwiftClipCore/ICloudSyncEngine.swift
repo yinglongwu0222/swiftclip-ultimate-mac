@@ -393,16 +393,17 @@ public final class ICloudSyncEngine: @unchecked Sendable {
         merged.updatedAt = max(a.updatedAt, b.updatedAt)
         merged.useCount = max(a.useCount, b.useCount)
 
-        // If same ID, trust newer item's explicit isFavorite/categoryIDs so un-favoriting syncs cleanly;
-        // if different IDs merged by contentHash across two Macs, union favorites & categories!
+        // Enforce exclusive single-bucket semantics across devices:
+        // prefer the curated side when merging two independent captures, otherwise trust the newer edit.
         if a.id != b.id {
-            merged.isFavorite = a.isFavorite || b.isFavorite
-            var catSet = Set(a.categoryIDs)
-            catSet.formUnion(b.categoryIDs)
-            merged.categoryIDs = Array(catSet).sorted { $0.uuidString < $1.uuidString }
+            if !newer.isCurated && older.isCurated {
+                merged.isFavorite = older.isFavorite
+                merged.categoryIDs = older.categoryIDs
+            }
             // Deterministic canonical ID for identical content across devices
             merged.id = a.id.uuidString < b.id.uuidString ? a.id : b.id
         }
+        merged.normalizeExclusiveBucket()
 
         if merged.title == nil { merged.title = older.title }
         if merged.ocrText == nil { merged.ocrText = older.ocrText }

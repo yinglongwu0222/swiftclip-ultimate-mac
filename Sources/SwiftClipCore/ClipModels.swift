@@ -204,8 +204,45 @@ public struct ClipItem: Identifiable, Codable, Hashable, Sendable {
         self.originDeviceID = originDeviceID
     }
 
+    public var primaryCategoryID: UUID? {
+        categoryIDs.first
+    }
+
+    /// True when this item lives in the exclusive "Favorites" bucket (not inside a specific category folder).
+    public var isInFavoritesBucket: Bool {
+        isFavorite && categoryIDs.isEmpty
+    }
+
+    /// Both Favorites and Categorized items are curated and permanently protected from automatic deletion.
     public var isCurated: Bool {
         isFavorite || !categoryIDs.isEmpty
+    }
+
+    /// Enforces exclusive single-bucket ownership:
+    /// an item lives in at most one category folder, OR in Favorites, OR in uncategorized history.
+    public mutating func normalizeExclusiveBucket() {
+        if let firstCategory = categoryIDs.first {
+            categoryIDs = [firstCategory]
+            isFavorite = false
+        }
+    }
+
+    public mutating func moveToCategory(_ categoryID: UUID, now: Date = Date()) {
+        categoryIDs = [categoryID]
+        isFavorite = false
+        updatedAt = now
+    }
+
+    public mutating func moveToFavorites(now: Date = Date()) {
+        categoryIDs = []
+        isFavorite = true
+        updatedAt = now
+    }
+
+    public mutating func moveToUncategorized(now: Date = Date()) {
+        categoryIDs = []
+        isFavorite = false
+        updatedAt = now
     }
 
     public var referencedBlobHashes: [String] {

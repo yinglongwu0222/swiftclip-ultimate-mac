@@ -2,6 +2,17 @@
 
 All notable changes to **SwiftClip** are documented in this file.
 
+## [1.2.2] — 2026-12-28
+
+### Improved
+- **Exclusive Single-Bucket Move Semantics (Zero Category/Favorite Conflicts)**:
+  - Moving an item to `Work`, `Life`, `Personal`, a custom category, or `★ Favorites` now **moves it cleanly out of its previous bucket** so one item never appears duplicated across multiple folders/Favorites.
+  - All items in both `★ Favorites` and any category folder remain permanently protected from auto-cleanup and Delete All.
+  - Existing legacy items that belonged to multiple buckets automatically heal on startup.
+- **Hover-Follow Zoom & Multi-Line Content Expansion**:
+  - Gliding the cursor over any row smoothly selects, elevates (`1.024×` spring lift with accent glow), enlarges typography (`12.5 pt → 14.5 pt`) and image thumbnails (`28 pt → 46 pt`), and expands truncated text up to 3 readable lines so you always see the exact target item before double-clicking.
+  - Keyboard `↑/↓` cleanly hands off focus without fighting the mouse cursor.
+
 ## [1.2.1] — 2026-12-28
 
 ### Fixed

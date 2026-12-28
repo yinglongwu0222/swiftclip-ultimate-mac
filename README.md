@@ -12,7 +12,7 @@ Menu-Bar Native (`LSUIElement`) · Pure Swift 6 + AppKit + SwiftUI · iCloud Dri
 
 <br />
 
-[![Download DMG](https://img.shields.io/badge/⚡_Download_macOS_DMG-v1.2.1-0a84ff?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest)
+[![Download DMG](https://img.shields.io/badge/⚡_Download_macOS_DMG-v1.2.2-0a84ff?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest)
 &nbsp;
 [![Platform](https://img.shields.io/badge/Apple_Silicon-macOS_14%2B-0f172a?style=for-the-badge)](#)
 &nbsp;
@@ -55,7 +55,7 @@ Most clipboard managers either feel heavy (Electron/web wrappers burning hundred
 Requires an **Apple Silicon Mac** (M1 / M2 / M3 / M4+) running **macOS 14 Sonoma or later**.
 
 ### Option 1: Prebuilt DMG *(Recommended)*
-1. Download `SwiftClip-1.2.1-arm64.dmg` from [GitHub Releases](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest).
+1. Download `SwiftClip-1.2.2-arm64.dmg` from [GitHub Releases](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest).
 2. Open the DMG and drag **SwiftClip** into **Applications**.
 3. Launch **SwiftClip** from Applications or Spotlight — it lives cleanly in your macOS Menu Bar.
 4. Press **`⌃C`** *(Control + C)* anywhere to summon the clipboard HUD.

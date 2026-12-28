@@ -369,17 +369,20 @@ public struct ClipboardPanelView: View {
         } else {
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: true) {
-                    LazyVStack(spacing: 3) {
+                    LazyVStack(spacing: 5) {
                         ForEach(Array(store.filteredItems.enumerated()), id: \.element.id) { index, item in
+                            let isRowSelected = store.selectedItem?.id == item.id
+                            let isRowHovered = hoveredItemID == item.id
                             VStack(spacing: 4) {
                                 ClipRowView(
                                     item: item,
                                     index: index,
                                     queuePosition: store.queuePosition(for: item.id),
-                                    isSelected: store.selectedItem?.id == item.id,
-                                    isHovered: hoveredItemID == item.id,
+                                    isSelected: isRowSelected,
+                                    isHovered: isRowHovered,
                                     isQuickTagOpen: store.quickTagItemID == item.id,
-                                    categories: item.categoryIDs.compactMap { store.categoriesByID[$0] },
+                                    primaryCategory: item.primaryCategoryID.flatMap { store.categoriesByID[$0] },
+                                    showBucketBadge: store.selectedFilter == .all,
                                     storage: store.storage,
                                     l10n: l10n,
                                     onClick: { clickCount in
@@ -399,6 +402,10 @@ public struct ClipboardPanelView: View {
                                 .onHover { hovering in
                                     if hovering {
                                         hoveredItemID = item.id
+                                        // Hover-follow selection without jumping scroll position
+                                        if store.selectedItemID != item.id {
+                                            store.selectedItemID = item.id
+                                        }
                                     } else if hoveredItemID == item.id {
                                         hoveredItemID = nil
                                     }
@@ -412,6 +419,9 @@ public struct ClipboardPanelView: View {
                                         item: item,
                                         categories: store.categories,
                                         l10n: l10n,
+                                        onToggleFavorite: {
+                                            store.toggleFavorite(itemID: item.id)
+                                        },
                                         onToggleCategory: { categoryID in
                                             store.toggleCategory(itemID: item.id, categoryID: categoryID)
                                         },
@@ -425,13 +435,15 @@ public struct ClipboardPanelView: View {
                                     .transition(.opacity.combined(with: .move(edge: .top)))
                                 }
                             }
+                            .zIndex((isRowSelected || isRowHovered) ? 10 : 0)
                             .id(item.id)
                         }
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
                 }
                 .onChange(of: store.keyboardScrollToken) { _, _ in
+                    hoveredItemID = nil
                     guard let newID = store.selectedItemID else { return }
                     withAnimation(.easeOut(duration: 0.1)) {
                         proxy.scrollTo(newID)
@@ -478,21 +490,26 @@ public struct ClipboardPanelView: View {
             }
         }
         Divider()
-        Button(item.isFavorite ? l10n.unfavorite : l10n.favorite) {
+        Button(item.isInFavoritesBucket ? l10n.unfavorite : l10n.favorite) {
             store.toggleFavorite(itemID: item.id)
         }
         Button("\(l10n.quickTagLabel)… (⌘G)") {
             store.selectedItemID = item.id
             store.quickTagItemID = item.id
         }
-        // Flat, zero-flicker 1-click category toggles directly in the menu
-        Section(l10n.categories) {
+        // Exclusive single-bucket move directly in the menu (zero flicker)
+        Section(l10n.quickTagLabel) {
             ForEach(store.categories) { category in
-                let assigned = item.categoryIDs.contains(category.id)
+                let assigned = item.primaryCategoryID == category.id
                 Button {
                     store.toggleCategory(itemID: item.id, categoryID: category.id)
                 } label: {
                     Text(assigned ? "✓ \(category.localizedName(using: l10n))" : "    \(category.localizedName(using: l10n))")
+                }
+            }
+            if item.primaryCategoryID != nil {
+                Button(l10n.removeFromCategoryLabel) {
+                    store.moveItemToUncategorized(itemID: item.id)
                 }
             }
             Button("+ \(l10n.addCategory)") {
@@ -705,6 +722,7 @@ private struct InlineQuickTagBar: View {
     let item: ClipItem
     let categories: [ClipCategory]
     let l10n: L10n
+    let onToggleFavorite: () -> Void
     let onToggleCategory: (UUID) -> Void
     let onAddCategory: () -> Void
     let onClose: () -> Void
@@ -712,12 +730,30 @@ private struct InlineQuickTagBar: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                Image(systemName: "tag.fill")
-                    .font(.system(size: 10, weight: .semibold))
+                Image(systemName: "arrow.right.circle.fill")
+                    .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(.secondary)
 
+                Button(action: onToggleFavorite) {
+                    let favActive = item.isInFavoritesBucket
+                    HStack(spacing: 4) {
+                        Image(systemName: favActive ? "checkmark" : "star.fill")
+                            .font(.system(size: 9.5, weight: .bold))
+                        Text(l10n.filterFavorites)
+                            .font(.system(size: 11, weight: favActive ? .semibold : .medium))
+                    }
+                    .foregroundStyle(favActive ? Color.white : Color.primary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(favActive ? Color(nsColor: .systemOrange) : Color.primary.opacity(0.08))
+                    )
+                }
+                .buttonStyle(.plain)
+
                 ForEach(Array(categories.enumerated()), id: \.element.id) { idx, category in
-                    let active = item.categoryIDs.contains(category.id)
+                    let active = item.primaryCategoryID == category.id
                     Button {
                         onToggleCategory(category.id)
                     } label: {
@@ -788,7 +824,8 @@ private struct ClipRowView: View {
     let isSelected: Bool
     let isHovered: Bool
     let isQuickTagOpen: Bool
-    let categories: [ClipCategory]
+    let primaryCategory: ClipCategory?
+    let showBucketBadge: Bool
     let storage: ClipStorage
     let l10n: L10n
     let onClick: (Int) -> Void
@@ -798,17 +835,35 @@ private struct ClipRowView: View {
 
     @State private var thumbnail: NSImage?
 
+    private var isActive: Bool {
+        isSelected || isHovered
+    }
+
+    private var expandedDisplayText: String {
+        if let title = item.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+            if isActive, let body = item.text?.trimmingCharacters(in: .whitespacesAndNewlines), !body.isEmpty {
+                return "\(title) — \(ContentClassifier.condensedPreview(body, maxLength: 220))"
+            }
+            return title
+        }
+        if isActive, let text = item.text, item.kind == .text || item.kind == .richText || item.kind == .link {
+            return ContentClassifier.condensedPreview(text, maxLength: 260)
+        }
+        return item.displayTitle
+    }
+
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: isActive ? .center : .center, spacing: isActive ? 11 : 10) {
             leadingVisual
                 .draggable(item.id.uuidString)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.displayTitle)
-                    .font(.system(size: 12.5, weight: item.title != nil ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? Color.white : Color.primary)
-                    .lineLimit(1)
+            VStack(alignment: .leading, spacing: isActive ? 3.5 : 2) {
+                Text(expandedDisplayText)
+                    .font(.system(size: isActive ? 14.5 : 12.5, weight: (isActive || item.title != nil) ? .semibold : .regular))
+                    .foregroundStyle(isActive ? Color.white : Color.primary)
+                    .lineLimit(isActive ? 3 : 1)
                     .truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: isActive)
 
                 HStack(spacing: 5) {
                     if let sub = item.secondarySnippet, !sub.isEmpty {
@@ -825,19 +880,38 @@ private struct ClipRowView: View {
                     Text("·")
                     Text(l10n.relativeTime(from: item.lastUsedAt))
 
-                    if !categories.isEmpty {
-                        HStack(spacing: 3) {
-                            ForEach(categories.prefix(3)) { cat in
-                                Circle()
-                                    .fill(isSelected ? Color.white.opacity(0.88) : cat.color.swiftUIColor)
-                                    .frame(width: 5.5, height: 5.5)
+                    if showBucketBadge {
+                        if let cat = primaryCategory {
+                            HStack(spacing: 3) {
+                                Image(systemName: cat.symbolName)
+                                    .font(.system(size: 8.5, weight: .bold))
+                                Text(cat.localizedName(using: l10n))
+                                    .font(.system(size: 9.5, weight: .semibold))
                             }
+                            .foregroundStyle(isActive ? Color.white : cat.color.swiftUIColor)
+                            .padding(.horizontal, 5.5)
+                            .padding(.vertical, 1.5)
+                            .background(
+                                Capsule().fill(isActive ? Color.white.opacity(0.20) : cat.color.swiftUIColor.opacity(0.13))
+                            )
+                        } else if item.isInFavoritesBucket {
+                            HStack(spacing: 2.5) {
+                                Image(systemName: "star.fill")
+                                    .font(.system(size: 8.5, weight: .bold))
+                                Text(l10n.filterFavorites)
+                                    .font(.system(size: 9.5, weight: .semibold))
+                            }
+                            .foregroundStyle(isActive ? Color.white : Color(nsColor: .systemOrange))
+                            .padding(.horizontal, 5.5)
+                            .padding(.vertical, 1.5)
+                            .background(
+                                Capsule().fill(isActive ? Color.white.opacity(0.20) : Color(nsColor: .systemOrange).opacity(0.14))
+                            )
                         }
-                        .padding(.leading, 2)
                     }
                 }
-                .font(.system(size: 10.5))
-                .foregroundStyle(isSelected ? Color.white.opacity(0.78) : Color.secondary)
+                .font(.system(size: isActive ? 11 : 10.5))
+                .foregroundStyle(isActive ? Color.white.opacity(0.84) : Color.secondary)
             }
 
             Spacer(minLength: 4)
@@ -845,39 +919,39 @@ private struct ClipRowView: View {
             if isHovered || isQuickTagOpen {
                 HStack(spacing: 4) {
                     Button(action: onToggleQuickTag) {
-                        Image(systemName: (isQuickTagOpen || !categories.isEmpty) ? "tag.fill" : "tag")
-                            .font(.system(size: 11))
+                        Image(systemName: (isQuickTagOpen || primaryCategory != nil) ? "tag.fill" : "tag")
+                            .font(.system(size: 11.5))
                             .foregroundStyle(
                                 isQuickTagOpen
-                                    ? (isSelected ? Color.white : Color.accentColor)
-                                    : (isSelected ? Color.white.opacity(0.88) : Color.secondary)
+                                    ? (isActive ? Color.white : Color.accentColor)
+                                    : (isActive ? Color.white.opacity(0.92) : Color.secondary)
                             )
-                            .frame(width: 22, height: 22)
+                            .frame(width: 24, height: 24)
                             .background(
                                 Circle()
-                                    .fill(isQuickTagOpen ? Color.white.opacity(isSelected ? 0.22 : 0.12) : Color.clear)
+                                    .fill(isQuickTagOpen ? Color.white.opacity(isActive ? 0.24 : 0.12) : Color.white.opacity(isActive ? 0.12 : 0))
                             )
                     }
                     .buttonStyle(.plain)
                     .help("\(l10n.quickTagLabel) (⌘G)")
 
                     Button(action: onToggleFavorite) {
-                        Image(systemName: item.isFavorite ? "star.fill" : "star")
-                            .font(.system(size: 11.5))
+                        Image(systemName: item.isInFavoritesBucket ? "star.fill" : "star")
+                            .font(.system(size: 12))
                             .foregroundStyle(
-                                item.isFavorite
-                                    ? (isSelected ? Color.white : Color(nsColor: .systemOrange))
-                                    : (isSelected ? Color.white.opacity(0.8) : Color.secondary)
+                                item.isInFavoritesBucket
+                                    ? (isActive ? Color.white : Color(nsColor: .systemOrange))
+                                    : (isActive ? Color.white.opacity(0.88) : Color.secondary)
                             )
-                            .frame(width: 22, height: 22)
+                            .frame(width: 24, height: 24)
                     }
                     .buttonStyle(.plain)
 
                     Button(action: onDelete) {
                         Image(systemName: "trash")
-                            .font(.system(size: 11))
-                            .foregroundStyle(isSelected ? Color.white.opacity(0.82) : Color.secondary)
-                            .frame(width: 22, height: 22)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(isActive ? Color.white.opacity(0.88) : Color.secondary)
+                            .frame(width: 24, height: 24)
                     }
                     .buttonStyle(.plain)
                 }
@@ -891,27 +965,30 @@ private struct ClipRowView: View {
                             .padding(.vertical, 1.5)
                             .background(Capsule().fill(Color(nsColor: .systemIndigo)))
                     }
-                    if item.isFavorite {
+                    if item.isInFavoritesBucket && !showBucketBadge {
                         Image(systemName: "star.fill")
                             .font(.system(size: 10.5))
-                            .foregroundStyle(isSelected ? Color.white : Color(nsColor: .systemOrange))
+                            .foregroundStyle(isActive ? Color.white : Color(nsColor: .systemOrange))
                     }
                     if index < 9 {
-                        KeyCapBadge("⌘\(index + 1)", highlighted: isSelected)
+                        KeyCapBadge("⌘\(index + 1)", highlighted: isActive)
                     }
                 }
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.horizontal, isActive ? 12 : 10)
+        .padding(.vertical, isActive ? 10 : 7)
         .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(
-                    isSelected
-                        ? Color.accentColor
-                        : (isHovered ? Color.primary.opacity(0.06) : Color.clear)
-                )
+            RoundedRectangle(cornerRadius: isActive ? 11 : 9, style: .continuous)
+                .fill(isActive ? Color.accentColor : Color.clear)
+                .shadow(color: isActive ? Color.accentColor.opacity(0.32) : .clear, radius: isActive ? 9 : 0, y: isActive ? 3 : 0)
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: isActive ? 11 : 9, style: .continuous)
+                .strokeBorder(isActive ? Color.white.opacity(0.28) : Color.clear, lineWidth: 0.8)
+        )
+        .scaleEffect(isActive ? 1.024 : 1.0, anchor: .center)
+        .animation(.spring(response: 0.16, dampingFraction: 0.84), value: isActive)
         .contentShape(Rectangle())
         .onTapGesture {
             let clickCount = NSApp.currentEvent?.clickCount ?? 1
@@ -926,6 +1003,7 @@ private struct ClipRowView: View {
     private var leadingVisual: some View {
         switch item.kind {
         case .image:
+            let side: CGFloat = isActive ? 46 : 28
             Group {
                 if let img = thumbnail {
                     Image(nsImage: img)
@@ -933,16 +1011,16 @@ private struct ClipRowView: View {
                         .aspectRatio(contentMode: .fill)
                 } else {
                     Image(systemName: "photo")
-                        .font(.system(size: 13))
-                        .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                        .font(.system(size: isActive ? 16 : 13))
+                        .foregroundStyle(isActive ? Color.white : Color.secondary)
                 }
             }
-            .frame(width: 28, height: 28)
+            .frame(width: side, height: side)
             .background(Color.primary.opacity(0.06))
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: isActive ? 8 : 6, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
+                RoundedRectangle(cornerRadius: isActive ? 8 : 6, style: .continuous)
+                    .strokeBorder(Color.white.opacity(isActive ? 0.35 : 0.12), lineWidth: isActive ? 1 : 0.5)
             )
 
         case .color:
@@ -952,16 +1030,17 @@ private struct ClipRowView: View {
                     parsed.map { Color(red: $0.red, green: $0.green, blue: $0.blue, opacity: $0.alpha) }
                         ?? Color.accentColor
                 )
-                .frame(width: 24, height: 24)
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.65), lineWidth: 1.5))
-                .frame(width: 28, height: 28)
+                .frame(width: isActive ? 30 : 24, height: isActive ? 30 : 24)
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.75), lineWidth: 1.5))
+                .frame(width: isActive ? 34 : 28, height: isActive ? 34 : 28)
 
         case .file:
+            let side: CGFloat = isActive ? 32 : 26
             if let first = item.filePaths.first {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: first))
                     .resizable()
-                    .frame(width: 26, height: 26)
-                    .frame(width: 28, height: 28)
+                    .frame(width: side, height: side)
+                    .frame(width: isActive ? 34 : 28, height: isActive ? 34 : 28)
             } else {
                 iconBadge("doc.on.doc", color: .secondary)
             }
@@ -978,13 +1057,14 @@ private struct ClipRowView: View {
     }
 
     private func iconBadge(_ symbol: String, color: Color) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 12.5, weight: .medium))
-            .foregroundStyle(isSelected ? Color.white : color)
-            .frame(width: 28, height: 28)
+        let side: CGFloat = isActive ? 34 : 28
+        return Image(systemName: symbol)
+            .font(.system(size: isActive ? 15 : 12.5, weight: .medium))
+            .foregroundStyle(isActive ? Color.white : color)
+            .frame(width: side, height: side)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isSelected ? Color.white.opacity(0.18) : Color.primary.opacity(0.06))
+                RoundedRectangle(cornerRadius: isActive ? 8.5 : 7, style: .continuous)
+                    .fill(isActive ? Color.white.opacity(0.22) : Color.primary.opacity(0.06))
             )
     }
 
@@ -1038,17 +1118,17 @@ private struct PreviewInspectorPane: View {
                             store.toggleFavorite(itemID: item.id)
                         } label: {
                             HStack(spacing: 4) {
-                                Image(systemName: item.isFavorite ? "star.fill" : "star")
+                                Image(systemName: item.isInFavoritesBucket ? "star.fill" : "star")
                                     .font(.system(size: 11, weight: .semibold))
-                                Text(item.isFavorite ? l10n.unfavorite : l10n.favorite)
+                                Text(item.isInFavoritesBucket ? l10n.unfavorite : l10n.favorite)
                                     .font(.system(size: 11, weight: .medium))
                             }
-                            .foregroundStyle(item.isFavorite ? Color(nsColor: .systemOrange) : Color.primary)
+                            .foregroundStyle(item.isInFavoritesBucket ? Color(nsColor: .systemOrange) : Color.primary)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
                             .background(
                                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(item.isFavorite ? Color(nsColor: .systemOrange).opacity(0.14) : Color.primary.opacity(0.06))
+                                    .fill(item.isInFavoritesBucket ? Color(nsColor: .systemOrange).opacity(0.14) : Color.primary.opacity(0.06))
                             )
                         }
                         .buttonStyle(.plain)

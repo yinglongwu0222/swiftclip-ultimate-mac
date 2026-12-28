@@ -47,9 +47,9 @@ public enum FuzzySearchEngine {
             case .all:
                 return true
             case .favorites:
-                return item.isFavorite
+                return item.isInFavoritesBucket
             case .category(let categoryID):
-                return item.categoryIDs.contains(categoryID)
+                return item.primaryCategoryID == categoryID
             }
         }
 

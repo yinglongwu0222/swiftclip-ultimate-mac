@@ -178,11 +178,11 @@ public final class AppStore: ObservableObject {
     }
 
     public var favoriteCount: Int {
-        snapshot.items.filter(\.isFavorite).count
+        snapshot.items.filter(\.isInFavoritesBucket).count
     }
 
     public func itemCount(for categoryID: UUID) -> Int {
-        snapshot.items.filter { $0.categoryIDs.contains(categoryID) }.count
+        snapshot.items.filter { $0.primaryCategoryID == categoryID }.count
     }
 
     // MARK: - Hotkey & Accessibility
@@ -589,8 +589,15 @@ public final class AppStore: ObservableObject {
 
     public func toggleFavorite(itemID: UUID) {
         guard let idx = snapshot.items.firstIndex(where: { $0.id == itemID }) else { return }
-        snapshot.items[idx].isFavorite.toggle()
-        snapshot.items[idx].updatedAt = Date()
+        if snapshot.items[idx].isInFavoritesBucket {
+            snapshot.items[idx].moveToUncategorized()
+        } else {
+            snapshot.items[idx].moveToFavorites()
+            onShowFloatingToast?(l10n.favoritedToast())
+        }
+        if quickTagItemID == itemID {
+            quickTagItemID = nil
+        }
         persistAndScheduleSync()
         recomputeFilteredItems(keepSelectionIfPresent: true)
     }
@@ -602,21 +609,25 @@ public final class AppStore: ObservableObject {
 
     public func toggleCategory(itemID: UUID, categoryID: UUID) {
         guard let idx = snapshot.items.firstIndex(where: { $0.id == itemID }) else { return }
-        if snapshot.items[idx].categoryIDs.contains(categoryID) {
-            snapshot.items[idx].categoryIDs.removeAll { $0 == categoryID }
+        if snapshot.items[idx].primaryCategoryID == categoryID {
+            snapshot.items[idx].moveToUncategorized()
         } else {
-            snapshot.items[idx].categoryIDs.append(categoryID)
+            snapshot.items[idx].moveToCategory(categoryID)
+            if let cat = categoriesByID[categoryID] {
+                onShowFloatingToast?(l10n.categorizedToast(cat.localizedName(using: l10n)))
+            }
         }
-        snapshot.items[idx].updatedAt = Date()
+        if quickTagItemID == itemID {
+            quickTagItemID = nil
+        }
         persistAndScheduleSync()
         recomputeFilteredItems(keepSelectionIfPresent: true)
     }
 
     public func assignCategory(itemID: UUID, categoryID: UUID) {
         guard let idx = snapshot.items.firstIndex(where: { $0.id == itemID }) else { return }
-        if !snapshot.items[idx].categoryIDs.contains(categoryID) {
-            snapshot.items[idx].categoryIDs.append(categoryID)
-            snapshot.items[idx].updatedAt = Date()
+        if snapshot.items[idx].primaryCategoryID != categoryID || snapshot.items[idx].isFavorite {
+            snapshot.items[idx].moveToCategory(categoryID)
             persistAndScheduleSync()
             recomputeFilteredItems(keepSelectionIfPresent: true)
         }
@@ -627,13 +638,22 @@ public final class AppStore: ObservableObject {
 
     public func markFavorite(itemID: UUID) {
         guard let idx = snapshot.items.firstIndex(where: { $0.id == itemID }) else { return }
-        if !snapshot.items[idx].isFavorite {
-            snapshot.items[idx].isFavorite = true
-            snapshot.items[idx].updatedAt = Date()
+        if !snapshot.items[idx].isInFavoritesBucket {
+            snapshot.items[idx].moveToFavorites()
             persistAndScheduleSync()
             recomputeFilteredItems(keepSelectionIfPresent: true)
         }
         onShowFloatingToast?(l10n.favoritedToast())
+    }
+
+    public func moveItemToUncategorized(itemID: UUID) {
+        guard let idx = snapshot.items.firstIndex(where: { $0.id == itemID }) else { return }
+        snapshot.items[idx].moveToUncategorized()
+        if quickTagItemID == itemID {
+            quickTagItemID = nil
+        }
+        persistAndScheduleSync()
+        recomputeFilteredItems(keepSelectionIfPresent: true)
     }
 
     public func toggleQuickTagForSelected() {
@@ -665,7 +685,7 @@ public final class AppStore: ObservableObject {
         let classified = ContentClassifier.classifyText(content, hasRichData: false)
         let now = Date()
 
-        let item = ClipItem(
+        var item = ClipItem(
             contentHash: ContentClassifier.sha256Hex("txt:\(content)"),
             kind: classified.kind,
             text: content,
@@ -682,12 +702,13 @@ public final class AppStore: ObservableObject {
             useCount: 1,
             originDeviceID: deviceID
         )
+        item.normalizeExclusiveBucket()
 
         if let existingIdx = snapshot.items.firstIndex(where: { $0.contentHash == item.contentHash }) {
             snapshot.items[existingIdx].title = item.title ?? snapshot.items[existingIdx].title
-            snapshot.items[existingIdx].isFavorite = snapshot.items[existingIdx].isFavorite || isFavorite
-            let mergedCats = Set(snapshot.items[existingIdx].categoryIDs).union(categoryIDs)
-            snapshot.items[existingIdx].categoryIDs = Array(mergedCats)
+            snapshot.items[existingIdx].isFavorite = item.isFavorite
+            snapshot.items[existingIdx].categoryIDs = item.categoryIDs
+            snapshot.items[existingIdx].normalizeExclusiveBucket()
             snapshot.items[existingIdx].lastUsedAt = now
             snapshot.items[existingIdx].updatedAt = now
             let moved = snapshot.items.remove(at: existingIdx)
@@ -714,6 +735,7 @@ public final class AppStore: ObservableObject {
         snapshot.items[idx].title = trimmedTitle.isEmpty ? nil : trimmedTitle
         snapshot.items[idx].isFavorite = isFavorite
         snapshot.items[idx].categoryIDs = categoryIDs
+        snapshot.items[idx].normalizeExclusiveBucket()
 
         if let content, snapshot.items[idx].kind != .image && snapshot.items[idx].kind != .file {
             let classified = ContentClassifier.classifyText(content, hasRichData: snapshot.items[idx].richDataBlobHash != nil)

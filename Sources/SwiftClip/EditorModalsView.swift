@@ -35,7 +35,7 @@ private struct SnippetEditorCard: View {
     @State private var title: String
     @State private var content: String
     @State private var isFavorite: Bool
-    @State private var selectedCategoryIDs: Set<UUID>
+    @State private var selectedCategoryID: UUID?
 
     init(store: AppStore, existingItem: ClipItem?, preselectedCategoryID: UUID?) {
         self.store = store
@@ -43,13 +43,15 @@ private struct SnippetEditorCard: View {
         self.preselectedCategoryID = preselectedCategoryID
         _title = State(initialValue: existingItem?.title ?? "")
         _content = State(initialValue: existingItem?.text ?? "")
-        _isFavorite = State(initialValue: existingItem?.isFavorite ?? true)
         if let existing = existingItem {
-            _selectedCategoryIDs = State(initialValue: Set(existing.categoryIDs))
+            _selectedCategoryID = State(initialValue: existing.primaryCategoryID)
+            _isFavorite = State(initialValue: existing.isInFavoritesBucket)
         } else if let pre = preselectedCategoryID {
-            _selectedCategoryIDs = State(initialValue: [pre])
+            _selectedCategoryID = State(initialValue: pre)
+            _isFavorite = State(initialValue: false)
         } else {
-            _selectedCategoryIDs = State(initialValue: [])
+            _selectedCategoryID = State(initialValue: nil)
+            _isFavorite = State(initialValue: true)
         }
     }
 
@@ -91,7 +93,7 @@ private struct SnippetEditorCard: View {
                 .font(.system(size: 10.5))
                 .foregroundStyle(.secondary)
 
-            // Category Selection
+            // Exclusive Single-Bucket Destination Picker
             VStack(alignment: .leading, spacing: 6) {
                 Text(l10n.categories)
                     .font(.system(size: 11, weight: .medium))
@@ -99,14 +101,33 @@ private struct SnippetEditorCard: View {
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
+                        // Favorites bucket
+                        let favSelected = isFavorite && selectedCategoryID == nil
+                        Button {
+                            selectedCategoryID = nil
+                            isFavorite = true
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: favSelected ? "checkmark" : "star.fill")
+                                    .font(.system(size: 10, weight: .bold))
+                                Text(l10n.filterFavorites)
+                                    .font(.system(size: 11, weight: .medium))
+                            }
+                            .foregroundStyle(favSelected ? Color.white : Color.primary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(
+                                Capsule().fill(favSelected ? Color(nsColor: .systemOrange) : Color.primary.opacity(0.07))
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        // Exclusive Category folders
                         ForEach(store.categories) { cat in
-                            let active = selectedCategoryIDs.contains(cat.id)
+                            let active = selectedCategoryID == cat.id
                             Button {
-                                if active {
-                                    selectedCategoryIDs.remove(cat.id)
-                                } else {
-                                    selectedCategoryIDs.insert(cat.id)
-                                }
+                                selectedCategoryID = cat.id
+                                isFavorite = false
                             } label: {
                                 HStack(spacing: 4) {
                                     Image(systemName: active ? "checkmark" : cat.symbolName)
@@ -123,13 +144,26 @@ private struct SnippetEditorCard: View {
                             }
                             .buttonStyle(.plain)
                         }
+
+                        // Uncategorized (All only)
+                        let uncatSelected = !isFavorite && selectedCategoryID == nil
+                        Button {
+                            selectedCategoryID = nil
+                            isFavorite = false
+                        } label: {
+                            Text(l10n.uncategorizedLabel)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(uncatSelected ? Color.white : Color.secondary)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule().fill(uncatSelected ? Color.accentColor : Color.primary.opacity(0.07))
+                                )
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
-
-            Toggle(l10n.addToFavorites, isOn: $isFavorite)
-                .toggleStyle(.checkbox)
-                .font(.system(size: 12))
 
             HStack {
                 Spacer()
@@ -139,20 +173,21 @@ private struct SnippetEditorCard: View {
                 .keyboardShortcut(.cancelAction)
 
                 Button(l10n.save) {
+                    let catArray = selectedCategoryID.map { [$0] } ?? []
                     if let existing = existingItem {
                         store.updateItem(
                             id: existing.id,
                             title: title,
                             content: content,
-                            isFavorite: isFavorite,
-                            categoryIDs: Array(selectedCategoryIDs)
+                            isFavorite: selectedCategoryID == nil ? isFavorite : false,
+                            categoryIDs: catArray
                         )
                     } else {
                         store.createManualSnippet(
                             title: title,
                             content: content,
-                            isFavorite: isFavorite,
-                            categoryIDs: Array(selectedCategoryIDs)
+                            isFavorite: selectedCategoryID == nil ? isFavorite : false,
+                            categoryIDs: catArray
                         )
                     }
                     store.activeModal = nil

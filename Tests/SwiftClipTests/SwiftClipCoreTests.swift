@@ -88,9 +88,17 @@ final class SwiftClipCoreTests: XCTestCase {
             kind: .text,
             text: "公司开票抬头：极简效率科技有限公司",
             title: "常用发票信息",
-            isFavorite: true,
+            isFavorite: false,
             categoryIDs: [ClipCategory.workID],
             lastUsedAt: now.addingTimeInterval(-60)
+        )
+        let itemFav = ClipItem(
+            contentHash: "hfav",
+            kind: .text,
+            text: "My starred favorite snippet",
+            isFavorite: true,
+            categoryIDs: [],
+            lastUsedAt: now.addingTimeInterval(-30)
         )
         let item2 = ClipItem(
             contentHash: "h2",
@@ -107,7 +115,7 @@ final class SwiftClipCoreTests: XCTestCase {
             lastUsedAt: now
         )
 
-        let all = [item1, item2, item3]
+        let all = [item1, itemFav, item2, item3]
 
         // Chinese multi-token search across title + category name
         let zhHits = FuzzySearchEngine.filter(
@@ -129,7 +137,7 @@ final class SwiftClipCoreTests: XCTestCase {
         )
         XCTAssertEqual(fuzzyHits.map(\.id), [item2.id])
 
-        // Category & Favorite filters
+        // Exclusive Category & Favorite filters (item in Work does NOT appear in Favorites)
         let favOnly = FuzzySearchEngine.filter(
             items: all,
             query: "",
@@ -137,7 +145,7 @@ final class SwiftClipCoreTests: XCTestCase {
             categoriesByID: categoriesByID,
             l10n: l10nZH
         )
-        XCTAssertEqual(favOnly.map(\.id), [item1.id])
+        XCTAssertEqual(favOnly.map(\.id), [itemFav.id])
 
         let personalOnly = FuzzySearchEngine.filter(
             items: all,
@@ -304,8 +312,9 @@ final class SwiftClipCoreTests: XCTestCase {
         XCTAssertEqual(storageB.readBlob(hash: imgHash), pngPayload)
 
         let mergedSSH = try XCTUnwrap(snapB.items.first(where: { $0.contentHash == sharedHash }))
-        XCTAssertTrue(mergedSSH.isFavorite)
-        XCTAssertEqual(Set(mergedSSH.categoryIDs), Set([ClipCategory.workID, ClipCategory.personalID]))
+        // Newer Mac B move to Personal wins cleanly under exclusive single-bucket semantics (no multi-category conflict!)
+        XCTAssertFalse(mergedSSH.isFavorite)
+        XCTAssertEqual(mergedSSH.categoryIDs, [ClipCategory.personalID])
 
         // 3. Mac B deletes the image item -> syncs -> Mac A syncs -> image item disappears on Mac A too!
         let tDelete = t0.addingTimeInterval(40)
@@ -642,10 +651,46 @@ final class SwiftClipCoreTests: XCTestCase {
         XCTAssertNil(snapshot.deletedItemIDs[rawHistory1.id])
         XCTAssertNil(snapshot.deletedItemIDs[rawHistory2.id])
 
-        // 3. Clear Category (Keep Favorites) on Work removes ONLY nonFavInWork, NEVER favInWork
+        // 3. Clear Category on Work removes non-favorited Work items cleanly while keeping Favorites untouched
+        var favStandalone = ClipItem(contentHash: "fav-only", kind: .text, text: "Starred Favorite", isFavorite: true)
+        favStandalone.normalizeExclusiveBucket()
+        snapshot.items.append(favStandalone)
+
         let removedWork = ClipStorage.clearNonFavoritedInCategory(categoryID: ClipCategory.workID, in: &snapshot, now: now)
         XCTAssertEqual(removedWork.map(\.id), [nonFavInWork.id])
-        XCTAssertTrue(snapshot.items.contains(where: { $0.id == favInWork.id }))
+        XCTAssertTrue(snapshot.items.contains(where: { $0.id == favStandalone.id }))
         XCTAssertFalse(snapshot.items.contains(where: { $0.id == nonFavInWork.id }))
+    }
+
+    func testExclusiveBucketMoveAndLegacyConflictAutoHeal() {
+        var item = ClipItem(
+            contentHash: "conflict-test",
+            kind: .text,
+            text: "Legacy multi-bucket item",
+            isFavorite: true,
+            categoryIDs: [ClipCategory.personalID, ClipCategory.workID]
+        )
+
+        // Legacy conflict (both Favorites + Personal + Work) heals cleanly to Personal only
+        item.normalizeExclusiveBucket()
+        XCTAssertFalse(item.isFavorite)
+        XCTAssertEqual(item.categoryIDs, [ClipCategory.personalID])
+        XCTAssertTrue(item.isCurated)
+
+        // Moving to Work removes it from Personal automatically
+        item.moveToCategory(ClipCategory.workID)
+        XCTAssertFalse(item.isFavorite)
+        XCTAssertEqual(item.categoryIDs, [ClipCategory.workID])
+        XCTAssertTrue(item.isCurated)
+
+        // Moving to Favorites removes it from Work automatically
+        item.moveToFavorites()
+        XCTAssertTrue(item.isInFavoritesBucket)
+        XCTAssertTrue(item.categoryIDs.isEmpty)
+        XCTAssertTrue(item.isCurated)
+
+        // Moving back to uncategorized clears both
+        item.moveToUncategorized()
+        XCTAssertFalse(item.isCurated)
     }
 }
