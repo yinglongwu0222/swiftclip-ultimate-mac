@@ -91,18 +91,29 @@ public enum PasteController {
     public static func synthesizeCommandV() {
         guard isAccessibilityTrusted() else { return }
 
-        guard let source = CGEventSource(stateID: .hidSystemState),
-              let keyDown = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true),
-              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false) else {
-            return
+        DispatchQueue.global(qos: .userInteractive).async {
+            guard let source = CGEventSource(stateID: .combinedSessionState) else { return }
+            // Prevent macOS from suppressing synthetic keystrokes right after a mouse double-click
+            source.localEventsSuppressionInterval = 0.0
+
+            let cmdDown = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_Command), keyDown: true)
+            let vDown = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true)
+            let vUp = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)
+            let cmdUp = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_Command), keyDown: false)
+
+            cmdDown?.flags = .maskCommand
+            vDown?.flags = .maskCommand
+            vUp?.flags = .maskCommand
+            cmdUp?.flags = []
+
+            cmdDown?.post(tap: .cghidEventTap)
+            usleep(6_000)
+            vDown?.post(tap: .cghidEventTap)
+            usleep(16_000)
+            vUp?.post(tap: .cghidEventTap)
+            usleep(6_000)
+            cmdUp?.post(tap: .cghidEventTap)
         }
-
-        keyDown.flags = .maskCommand
-        keyUp.flags = .maskCommand
-
-        keyDown.post(tap: .cgSessionEventTap)
-        usleep(14_000)
-        keyUp.post(tap: .cgSessionEventTap)
     }
 
     /// Directly types arbitrary Unicode text (Chinese, English, emoji, newlines) via CoreGraphics

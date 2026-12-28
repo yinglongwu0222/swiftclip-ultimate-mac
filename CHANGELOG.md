@@ -2,6 +2,15 @@
 
 All notable changes to **SwiftClip** are documented in this file.
 
+## [1.2.1] — 2026-12-28
+
+### Fixed
+- **Rock-Solid Double-Click Auto-Input**:
+  - Stopped `proxy.scrollTo(..., anchor: .center)` from jumping clicked rows out from under the mouse cursor on the 1st click of a double-click (scroll-to-selection now triggers exclusively on keyboard `↑/↓` navigation).
+  - Removed whole-row `.draggable` interference (drag-to-category now initiates cleanly from each row's leading icon badge) and disabled `isMovableByWindowBackground` so double-clicks are never swallowed.
+  - Moved double-click tracking into `AppStore` so SwiftUI view diffing never resets click timing state.
+- **Hardened `CGEvent` Auto-Paste**: Switched to `CGEventSource(stateID: .combinedSessionState)` with `localEventsSuppressionInterval = 0.0` and explicit `kVK_Command` + `kVK_ANSI_V` down/up sequence posted to `.cghidEventTap` so macOS never drops `⌘V` immediately after a mouse double-click.
+
 ## [1.2.0] — 2026-12-28
 
 ### Added

@@ -239,6 +239,7 @@ public struct L10n: Equatable, Sendable {
 
     public var accessibilityGranted: String { t("Accessibility Granted", "辅助功能权限已开启") }
     public var accessibilityMissing: String { t("Accessibility Needed for Auto-Paste", "自动粘贴需要开启辅助功能权限") }
+    public var accessibilityReauthHint: String { t("After updating an ad-hoc build, remove the old SwiftClip entry with \"-\" in Accessibility, then re-add /Applications/SwiftClip.app.", "更新版本后若列表里已有旧 SwiftClip，请先选中点「-」移除，再点「+」重新勾选 /Applications/SwiftClip.app。") }
     public var grantAccessButton: String { t("Grant Access", "前往开启") }
 
     public var historyLimitLabel: String { t("History Retention Limit", "历史记录保留上限") }

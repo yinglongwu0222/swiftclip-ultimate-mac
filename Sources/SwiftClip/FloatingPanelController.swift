@@ -222,7 +222,8 @@ public final class FloatingPanelController: NSObject, NSWindowDelegate {
         created.isOpaque = false
         created.backgroundColor = .clear
         created.hasShadow = true
-        created.isMovableByWindowBackground = true
+        // Keep false so double-clicking rows inside the panel is never intercepted as a window drag.
+        created.isMovableByWindowBackground = false
         created.hidesOnDeactivate = false
         created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         created.delegate = self

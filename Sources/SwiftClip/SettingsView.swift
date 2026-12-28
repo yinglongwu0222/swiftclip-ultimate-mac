@@ -92,7 +92,7 @@ public struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(store.hasAccessibilityPermission ? l10n.accessibilityGranted : l10n.accessibilityMissing)
                         .font(.system(size: 12.5, weight: .semibold))
-                    Text(l10n.pasteBehaviorDesc)
+                    Text(store.hasAccessibilityPermission ? l10n.pasteBehaviorDesc : l10n.accessibilityReauthHint)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }

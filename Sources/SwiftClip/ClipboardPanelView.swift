@@ -379,18 +379,11 @@ public struct ClipboardPanelView: View {
                                     isSelected: store.selectedItem?.id == item.id,
                                     isHovered: hoveredItemID == item.id,
                                     isQuickTagOpen: store.quickTagItemID == item.id,
-                                    clickToPasteMode: store.settings.clickToPasteMode,
                                     categories: item.categoryIDs.compactMap { store.categoriesByID[$0] },
                                     storage: store.storage,
                                     l10n: l10n,
-                                    onSelect: {
-                                        store.selectedItemID = item.id
-                                        if store.quickTagItemID != nil && store.quickTagItemID != item.id {
-                                            store.quickTagItemID = nil
-                                        }
-                                    },
-                                    onPaste: {
-                                        store.activateItem(item, forcePlainText: false, copyOnly: false)
+                                    onClick: { clickCount in
+                                        store.handleRowClick(item: item, eventClickCount: clickCount)
                                     },
                                     onToggleFavorite: {
                                         store.toggleFavorite(itemID: item.id)
@@ -403,7 +396,6 @@ public struct ClipboardPanelView: View {
                                         store.deleteItem(id: item.id)
                                     }
                                 )
-                                .draggable(item.id.uuidString)
                                 .onHover { hovering in
                                     if hovering {
                                         hoveredItemID = item.id
@@ -439,10 +431,10 @@ public struct ClipboardPanelView: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 7)
                 }
-                .onChange(of: store.selectedItemID) { _, newID in
-                    guard let newID else { return }
+                .onChange(of: store.keyboardScrollToken) { _, _ in
+                    guard let newID = store.selectedItemID else { return }
                     withAnimation(.easeOut(duration: 0.1)) {
-                        proxy.scrollTo(newID, anchor: .center)
+                        proxy.scrollTo(newID)
                     }
                 }
             }
@@ -796,22 +788,20 @@ private struct ClipRowView: View {
     let isSelected: Bool
     let isHovered: Bool
     let isQuickTagOpen: Bool
-    let clickToPasteMode: ClickToPasteMode
     let categories: [ClipCategory]
     let storage: ClipStorage
     let l10n: L10n
-    let onSelect: () -> Void
-    let onPaste: () -> Void
+    let onClick: (Int) -> Void
     let onToggleFavorite: () -> Void
     let onToggleQuickTag: () -> Void
     let onDelete: () -> Void
 
     @State private var thumbnail: NSImage?
-    @State private var lastClickAt: Date = .distantPast
 
     var body: some View {
         HStack(spacing: 10) {
             leadingVisual
+                .draggable(item.id.uuidString)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.displayTitle)
@@ -924,22 +914,8 @@ private struct ClipRowView: View {
         )
         .contentShape(Rectangle())
         .onTapGesture {
-            if clickToPasteMode == .singleClick {
-                onSelect()
-                onPaste()
-                return
-            }
-            let now = Date()
-            let eventClickCount = NSApp.currentEvent?.clickCount ?? 1
-            let isFastSecondTap = now.timeIntervalSince(lastClickAt) <= max(0.35, NSEvent.doubleClickInterval)
-            if eventClickCount >= 2 || isFastSecondTap {
-                lastClickAt = .distantPast
-                onSelect()
-                onPaste()
-            } else {
-                lastClickAt = now
-                onSelect()
-            }
+            let clickCount = NSApp.currentEvent?.clickCount ?? 1
+            onClick(clickCount)
         }
         .onAppear {
             loadThumbnailIfNeeded()

@@ -48,6 +48,7 @@ public final class AppStore: ObservableObject {
     }
     @Published public private(set) var filteredItems: [ClipItem] = []
     @Published public var selectedItemID: UUID?
+    @Published public private(set) var keyboardScrollToken: Int = 0
     @Published public var quickTagItemID: UUID?
     @Published public var activeModal: EditorModal?
     @Published public var focusSearchToken: Int = 0
@@ -70,6 +71,8 @@ public final class AppStore: ObservableObject {
 
     private var accessibilityPollTimer: Timer?
     private var saveWorkItem: DispatchWorkItem?
+    private var lastClickedItemID: UUID?
+    private var lastClickTimestamp: Date = .distantPast
 
     public init(storage: ClipStorage = ClipStorage()) {
         self.storage = storage
@@ -149,6 +152,7 @@ public final class AppStore: ObservableObject {
             syncStatus = ICloudSyncEngine.isICloudDriveAvailable() ? .disabled : .unavailable
         }
         startAccessibilityMonitor()
+        writeRuntimeStatusFile()
     }
 
     // MARK: - Localization & Lookups
@@ -205,13 +209,34 @@ public final class AppStore: ObservableObject {
             Task { @MainActor in
                 if self?.hasAccessibilityPermission != trusted {
                     self?.hasAccessibilityPermission = trusted
+                    self?.writeRuntimeStatusFile()
                 }
             }
         }
     }
 
     public func refreshAccessibilityPermission() {
-        hasAccessibilityPermission = PasteController.isAccessibilityTrusted()
+        let trusted = PasteController.isAccessibilityTrusted()
+        if hasAccessibilityPermission != trusted {
+            hasAccessibilityPermission = trusted
+        }
+        writeRuntimeStatusFile()
+    }
+
+    private func writeRuntimeStatusFile() {
+        let info: [String: Any] = [
+            "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev",
+            "pid": Int(ProcessInfo.processInfo.processIdentifier),
+            "accessibilityTrusted": hasAccessibilityPermission,
+            "clickToPasteMode": settings.clickToPasteMode.rawValue,
+            "autoPasteEnabled": settings.autoPasteEnabled,
+            "hotkey": settings.hotkey.displayString,
+            "updatedAt": ISO8601DateFormatter().string(from: Date())
+        ]
+        let url = storage.baseDirectory.appendingPathComponent("runtime-status.json")
+        if let data = try? JSONSerialization.data(withJSONObject: info, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: url, options: .atomic)
+        }
     }
 
     public func requestAccessibilityAccess() {
@@ -225,8 +250,36 @@ public final class AppStore: ObservableObject {
         searchQuery = ""
         quickTagItemID = nil
         activeModal = nil
+        lastClickedItemID = nil
+        lastClickTimestamp = .distantPast
         recomputeFilteredItems(keepSelectionIfPresent: false)
         focusSearchToken &+= 1
+    }
+
+    public func handleRowClick(item: ClipItem, eventClickCount: Int) {
+        if settings.clickToPasteMode == .singleClick {
+            selectedItemID = item.id
+            activateItem(item, forcePlainText: false, copyOnly: false)
+            return
+        }
+
+        let now = Date()
+        let doubleClickWindow = max(0.45, NSEvent.doubleClickInterval)
+        let isRapidSecondClick = (lastClickedItemID == item.id) && (now.timeIntervalSince(lastClickTimestamp) <= doubleClickWindow)
+
+        if eventClickCount >= 2 || isRapidSecondClick {
+            lastClickedItemID = nil
+            lastClickTimestamp = .distantPast
+            selectedItemID = item.id
+            activateItem(item, forcePlainText: false, copyOnly: false)
+        } else {
+            lastClickedItemID = item.id
+            lastClickTimestamp = now
+            selectedItemID = item.id
+            if quickTagItemID != nil && quickTagItemID != item.id {
+                quickTagItemID = nil
+            }
+        }
     }
 
     public func recomputeFilteredItems(keepSelectionIfPresent: Bool) {
@@ -252,10 +305,12 @@ public final class AppStore: ObservableObject {
         guard let currentID = selectedItemID,
               let idx = filteredItems.firstIndex(where: { $0.id == currentID }) else {
             selectedItemID = filteredItems.first?.id
+            keyboardScrollToken &+= 1
             return
         }
         let nextIdx = (idx + 1) % filteredItems.count
         selectedItemID = filteredItems[nextIdx].id
+        keyboardScrollToken &+= 1
     }
 
     public func selectPrevious() {
@@ -263,10 +318,12 @@ public final class AppStore: ObservableObject {
         guard let currentID = selectedItemID,
               let idx = filteredItems.firstIndex(where: { $0.id == currentID }) else {
             selectedItemID = filteredItems.last?.id
+            keyboardScrollToken &+= 1
             return
         }
         let prevIdx = (idx - 1 + filteredItems.count) % filteredItems.count
         selectedItemID = filteredItems[prevIdx].id
+        keyboardScrollToken &+= 1
     }
 
     public func cycleFilter(forward: Bool) {
@@ -384,7 +441,7 @@ public final class AppStore: ObservableObject {
         onRequestHidePanel?()
 
         if canAutoPaste {
-            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(65)) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(80)) {
                 PasteController.synthesizeCommandV()
             }
         } else {
