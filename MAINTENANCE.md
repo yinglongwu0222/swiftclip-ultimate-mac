@@ -18,7 +18,7 @@ Sources/
     ├── SwiftClipApp.swift       # @main NSApplicationDelegate, LSUIElement Menu Bar item & Settings window
     ├── AppStore.swift           # @MainActor state store coordinating monitor, hotkeys, Paste Queue, OCR & sync
     ├── ClipboardMonitor.swift   # Low-power 250ms changeCount watcher + background image/blob encoding
-    ├── GlobalHotkeyManager.swift# Permission-free multi-slot Carbon RegisterEventHotKey listener (⇧⌘V & ⌥⌘V)
+    ├── GlobalHotkeyManager.swift# Permission-free multi-slot Carbon RegisterEventHotKey listener (⌃C & ⌥⌘V)
     ├── ImageOCREngine.swift     # On-device Apple Silicon Vision VNRecognizeTextRequest (zh-Hans/zh-Hant/en-US)
     ├── PasteController.swift    # Pasteboard writer, suppression sync, Accessibility CGEvent ⌘V synthesis
     ├── SyncCoordinator.swift    # Serial sync queue, FSEvent directory watchers, debounced push/pull
@@ -44,6 +44,6 @@ Sources/
 swift test                 # Debug unit tests
 swift test -c release      # Release unit tests
 make app                   # Build arm64 dist/SwiftClip.app with generated .icns & ad-hoc signature
-make dmg                   # Build dist/SwiftClip-1.0.0-arm64.dmg with SHA-256
+make dmg                   # Build dist/SwiftClip-<version>-arm64.dmg with SHA-256
 make install               # Install to /Applications/SwiftClip.app
 ```
