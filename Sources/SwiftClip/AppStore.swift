@@ -57,6 +57,11 @@ public final class AppStore: ObservableObject {
     @Published public private(set) var pasteQueueIDs: [UUID] = []
     @Published public var isAutoQueueEnabled: Bool = false
     @Published public private(set) var ocrInFlightIDs: Set<UUID> = []
+    @Published public private(set) var lastDeletedBatch: [ClipItem] = []
+
+    public var canUndoDelete: Bool {
+        !lastDeletedBatch.isEmpty
+    }
 
     public var onRequestHidePanel: (() -> Void)?
     public var onRequestTogglePanel: (() -> Void)?
@@ -379,13 +384,61 @@ public final class AppStore: ObservableObject {
         onRequestHidePanel?()
 
         if canAutoPaste {
-            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(40)) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(65)) {
                 PasteController.synthesizeCommandV()
             }
         } else {
-            let message = usePlainText ? l10n.plainCopiedToast : l10n.copiedToast
+            let message: String
+            if !copyOnly && settings.autoPasteEnabled && !PasteController.isAccessibilityTrusted() {
+                message = l10n.accessibilityHintToast
+            } else {
+                message = usePlainText ? l10n.plainCopiedToast : l10n.copiedToast
+            }
             onShowFloatingToast?(message)
         }
+    }
+
+    public func typeItemDirectly(_ item: ClipItem) {
+        guard let raw = item.text, !raw.isEmpty else {
+            activateItem(item, forcePlainText: true, copyOnly: false)
+            return
+        }
+        let textToType: String
+        if settings.expandSnippetTemplates && SnippetTemplateEngine.containsTemplateTokens(raw) {
+            let locale = l10n.isChinese ? Locale(identifier: "zh_CN") : Locale(identifier: "en_US")
+            textToType = SnippetTemplateEngine.expand(raw, locale: locale)
+        } else {
+            textToType = raw
+        }
+
+        // Bump usage metadata
+        if let idx = snapshot.items.firstIndex(where: { $0.id == item.id }) {
+            let now = Date()
+            snapshot.items[idx].lastUsedAt = now
+            snapshot.items[idx].updatedAt = now
+            snapshot.items[idx].useCount += 1
+            let moved = snapshot.items.remove(at: idx)
+            snapshot.items.insert(moved, at: 0)
+            persistAndScheduleSync()
+            recomputeFilteredItems(keepSelectionIfPresent: false)
+        }
+
+        onRequestHidePanel?()
+
+        if PasteController.isAccessibilityTrusted() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(70)) {
+                PasteController.synthesizeUnicodeTyping(textToType)
+            }
+        } else {
+            let changeCount = PasteController.writePlainTextToPasteboard(textToType)
+            monitor.suppressNextChangeCount(changeCount)
+            onShowFloatingToast?(l10n.accessibilityHintToast)
+        }
+    }
+
+    public func typeSelectedDirectly() {
+        guard let item = selectedItem else { return }
+        typeItemDirectly(item)
     }
 
     public func pasteTransformed(item: ClipItem, action: TextTransformAction) {
@@ -620,6 +673,9 @@ public final class AppStore: ObservableObject {
 
     public func deleteItem(id: UUID) {
         let prevIndex = filteredItems.firstIndex(where: { $0.id == id })
+        if let existing = snapshot.items.first(where: { $0.id == id }) {
+            lastDeletedBatch = [existing]
+        }
         guard ClipStorage.deleteItem(id: id, in: &snapshot) else { return }
         persistAndScheduleSync(runBlobGC: true)
         recomputeFilteredItems(keepSelectionIfPresent: false)
@@ -635,9 +691,44 @@ public final class AppStore: ObservableObject {
     }
 
     public func clearUnfavoritedHistory() {
-        _ = ClipStorage.clearUncuratedHistory(in: &snapshot)
-        persistAndScheduleSync(runBlobGC: true)
-        recomputeFilteredItems(keepSelectionIfPresent: false)
+        let removed = ClipStorage.clearUncuratedHistory(in: &snapshot)
+        let protectedCount = snapshot.items.filter(\.isCurated).count
+        if !removed.isEmpty {
+            lastDeletedBatch = removed
+            persistAndScheduleSync(runBlobGC: true)
+            recomputeFilteredItems(keepSelectionIfPresent: false)
+        }
+        onShowFloatingToast?(l10n.clearedHistoryToast(removed: removed.count, protected: protectedCount))
+    }
+
+    public func clearNonFavorited(inCategory categoryID: UUID) {
+        let removed = ClipStorage.clearNonFavoritedInCategory(categoryID: categoryID, in: &snapshot)
+        let protectedCount = snapshot.items.filter { $0.categoryIDs.contains(categoryID) && $0.isFavorite }.count
+        if !removed.isEmpty {
+            lastDeletedBatch = removed
+            persistAndScheduleSync(runBlobGC: true)
+            recomputeFilteredItems(keepSelectionIfPresent: false)
+        }
+        onShowFloatingToast?(l10n.clearedHistoryToast(removed: removed.count, protected: protectedCount))
+    }
+
+    public func clearCurrentFilterKeepingFavorites() {
+        switch selectedFilter {
+        case .category(let catID):
+            clearNonFavorited(inCategory: catID)
+        case .all, .favorites:
+            clearUnfavoritedHistory()
+        }
+    }
+
+    public func undoLastDelete() {
+        guard !lastDeletedBatch.isEmpty else { return }
+        let itemsToRestore = lastDeletedBatch
+        lastDeletedBatch = []
+        ClipStorage.restoreClearedItems(itemsToRestore, into: &snapshot)
+        persistAndScheduleSync()
+        recomputeFilteredItems(keepSelectionIfPresent: true)
+        onShowFloatingToast?(l10n.restoredHistoryToast(itemsToRestore.count))
     }
 
     public func openSelectedTarget() {

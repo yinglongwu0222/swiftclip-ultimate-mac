@@ -191,6 +191,29 @@ public struct L10n: Equatable, Sendable {
         t("Added to Favorites", "已加入收藏")
     }
 
+    // MARK: - Click Mode, Direct Type & Bulk Delete
+    public var clickBehaviorLabel: String { t("Mouse Click Action", "鼠标点击自动输入") }
+    public var clickDoubleLabel: String { t("Double-Click to Input", "双击自动输入到输入框") }
+    public var clickSingleLabel: String { t("Single-Click to Input", "单击直接输入到输入框") }
+    public var typeDirectly: String { t("Type Directly (Bypass Paste Block)", "直接模拟键入（突破禁止粘贴）") }
+    public var deleteAllKeepFavorites: String { t("Delete All (Keep Favorites)", "删除全部（保留收藏）") }
+    public var deleteCategoryKeepFavorites: String { t("Clear Category (Keep Favorites)", "清空本分类（保留收藏）") }
+    public var undoDeleteLabel: String { t("Undo Delete", "撤销删除") }
+    public var accessibilityHintToast: String { t("Copied · Grant Accessibility for instant auto-input", "已复制 · 开启辅助功能后即可双击自动输入") }
+    public func clearedHistoryToast(removed: Int, protected: Int) -> String {
+        if removed == 0 {
+            return isChinese
+                ? "暂无可清理项（已保护 \(protected) 条收藏/分类）"
+                : "Nothing to clear (\(protected) favorites/categories protected)"
+        }
+        return isChinese
+            ? "已删除 \(removed) 条（已保留 \(protected) 条收藏/分类 · ⌘Z 可撤销）"
+            : "Deleted \(removed) items (\(protected) protected · ⌘Z to undo)"
+    }
+    public func restoredHistoryToast(_ count: Int) -> String {
+        isChinese ? "已撤销并恢复 \(count) 条记录" : "Restored \(count) deleted items"
+    }
+
     // MARK: - Settings Tabs & Options
     public var tabGeneral: String { t("General", "通用") }
     public var tabCategories: String { t("Categories", "分类") }

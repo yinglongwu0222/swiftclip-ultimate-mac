@@ -591,7 +591,61 @@ final class SwiftClipCoreTests: XCTestCase {
         XCTAssertEqual(decoded.maxStorageBytes, 500 * 1024 * 1024)
         XCTAssertEqual(decoded.maxCaptureImageBytes, 50 * 1024 * 1024)
         XCTAssertEqual(decoded.queuePasteHotkey, .defaultQueuePaste)
+        XCTAssertEqual(decoded.clickToPasteMode, .doubleClick)
         XCTAssertTrue(decoded.enableImageOCR)
         XCTAssertTrue(decoded.expandSnippetTemplates)
+    }
+
+    func testClearAllAndClearCategoryProtectFavoritesAndSupportUndoRestore() {
+        var snapshot = ClipStoreSnapshot()
+        let now = Date()
+
+        let favInWork = ClipItem(
+            contentHash: "fav-work",
+            kind: .text,
+            text: "Work Favorite",
+            isFavorite: true,
+            categoryIDs: [ClipCategory.workID],
+            lastUsedAt: now.addingTimeInterval(-10)
+        )
+        let nonFavInWork = ClipItem(
+            contentHash: "raw-work",
+            kind: .text,
+            text: "Work Temp",
+            isFavorite: false,
+            categoryIDs: [ClipCategory.workID],
+            lastUsedAt: now.addingTimeInterval(-20)
+        )
+        let rawHistory1 = ClipItem(
+            contentHash: "raw-1",
+            kind: .text,
+            text: "Scratch 1",
+            lastUsedAt: now.addingTimeInterval(-30)
+        )
+        let rawHistory2 = ClipItem(
+            contentHash: "raw-2",
+            kind: .text,
+            text: "Scratch 2",
+            lastUsedAt: now.addingTimeInterval(-40)
+        )
+
+        snapshot.items = [favInWork, nonFavInWork, rawHistory1, rawHistory2]
+
+        // 1. Delete All (Keep Favorites & Categories) removes ONLY rawHistory1 & rawHistory2
+        let removedAll = ClipStorage.clearUncuratedHistory(in: &snapshot, now: now)
+        XCTAssertEqual(removedAll.count, 2)
+        XCTAssertEqual(Set(snapshot.items.map(\.id)), Set([favInWork.id, nonFavInWork.id]))
+
+        // 2. Undo restores both removed items cleanly and clears their tombstones
+        ClipStorage.restoreClearedItems(removedAll, into: &snapshot)
+        XCTAssertEqual(snapshot.items.count, 4)
+        XCTAssertNil(snapshot.deletedItemIDs[rawHistory1.id])
+        XCTAssertNil(snapshot.deletedItemIDs[rawHistory2.id])
+
+        // 3. Clear Category (Keep Favorites) on Work removes ONLY nonFavInWork, NEVER favInWork
+        let removedWork = ClipStorage.clearNonFavoritedInCategory(categoryID: ClipCategory.workID, in: &snapshot, now: now)
+        XCTAssertEqual(removedWork.map(\.id), [nonFavInWork.id])
+        XCTAssertTrue(snapshot.items.contains(where: { $0.id == favInWork.id }))
+        XCTAssertFalse(snapshot.items.contains(where: { $0.id == nonFavInWork.id }))
     }
 }

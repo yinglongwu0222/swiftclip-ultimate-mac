@@ -279,17 +279,47 @@ public final class ClipStorage: @unchecked Sendable {
     public static func clearUncuratedHistory(
         in snapshot: inout ClipStoreSnapshot,
         now: Date = Date()
-    ) -> [UUID] {
-        var removed: [UUID] = []
+    ) -> [ClipItem] {
+        var removed: [ClipItem] = []
         snapshot.items.removeAll { item in
             if item.isCurated {
                 return false
             }
-            removed.append(item.id)
+            removed.append(item)
             snapshot.deletedItemIDs[item.id] = now
             return true
         }
         return removed
+    }
+
+    /// Removes non-favorited items inside a specific category (favorites are NEVER removed).
+    public static func clearNonFavoritedInCategory(
+        categoryID: UUID,
+        in snapshot: inout ClipStoreSnapshot,
+        now: Date = Date()
+    ) -> [ClipItem] {
+        var removed: [ClipItem] = []
+        snapshot.items.removeAll { item in
+            guard item.categoryIDs.contains(categoryID), !item.isFavorite else {
+                return false
+            }
+            removed.append(item)
+            snapshot.deletedItemIDs[item.id] = now
+            return true
+        }
+        return removed
+    }
+
+    public static func restoreClearedItems(
+        _ items: [ClipItem],
+        into snapshot: inout ClipStoreSnapshot
+    ) {
+        let existingIDs = Set(snapshot.items.map(\.id))
+        for item in items where !existingIDs.contains(item.id) {
+            snapshot.items.append(item)
+            snapshot.deletedItemIDs.removeValue(forKey: item.id)
+        }
+        snapshot.items.sort { $0.lastUsedAt > $1.lastUsedAt }
     }
 
     public static func deleteItem(

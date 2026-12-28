@@ -183,6 +183,23 @@ public struct SettingsView: View {
                 Divider()
 
                 HStack {
+                    Text(l10n.clickBehaviorLabel)
+                        .font(.system(size: 12.5, weight: .medium))
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { store.settings.clickToPasteMode },
+                        set: { val in store.updateSettings { $0.clickToPasteMode = val } }
+                    )) {
+                        Text(l10n.clickDoubleLabel).tag(ClickToPasteMode.doubleClick)
+                        Text(l10n.clickSingleLabel).tag(ClickToPasteMode.singleClick)
+                    }
+                    .labelsHidden()
+                    .frame(width: 190)
+                }
+
+                Divider()
+
+                HStack {
                     Text(l10n.languageLabel)
                         .font(.system(size: 12.5, weight: .medium))
                     Spacer()

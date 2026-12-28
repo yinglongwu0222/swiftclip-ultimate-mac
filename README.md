@@ -12,7 +12,7 @@ Menu-Bar Native (`LSUIElement`) · Pure Swift 6 + AppKit + SwiftUI · iCloud Dri
 
 <br />
 
-[![Download DMG](https://img.shields.io/badge/⚡_Download_macOS_DMG-v1.1.1-0a84ff?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest)
+[![Download DMG](https://img.shields.io/badge/⚡_Download_macOS_DMG-v1.2.0-0a84ff?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest)
 &nbsp;
 [![Platform](https://img.shields.io/badge/Apple_Silicon-macOS_14%2B-0f172a?style=for-the-badge)](#)
 &nbsp;
@@ -55,7 +55,7 @@ Most clipboard managers either feel heavy (Electron/web wrappers burning hundred
 Requires an **Apple Silicon Mac** (M1 / M2 / M3 / M4+) running **macOS 14 Sonoma or later**.
 
 ### Option 1: Prebuilt DMG *(Recommended)*
-1. Download `SwiftClip-1.1.1-arm64.dmg` from [GitHub Releases](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest).
+1. Download `SwiftClip-1.2.0-arm64.dmg` from [GitHub Releases](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest).
 2. Open the DMG and drag **SwiftClip** into **Applications**.
 3. Launch **SwiftClip** from Applications or Spotlight — it lives cleanly in your macOS Menu Bar.
 4. Press **`⌃C`** *(Control + C)* anywhere to summon the clipboard HUD.
@@ -106,8 +106,9 @@ Everything in SwiftClip is designed so your hands never leave the keyboard:
 | **`⌃C`** *(customizable)* | Summon / Dismiss SwiftClip from any app or full-screen Space |
 | **Type immediately** | Instant fuzzy search (supports English, Chinese, multi-word, and subsequences) |
 | **`↑` / `↓`** | Move selection up / down |
-| **`↩` (Return)** | Paste selected item directly into active app |
+| **`↩` (Return) / Double-Click** | Paste selected item directly into active input field (switchable to **Single-Click** in Settings) |
 | **`⌥↩` (Option + Return)** | Paste as **Plain Text** (strips RTF/HTML formatting) |
+| **`⇧↩` (Shift + Return)** | **Type Directly** via native Unicode keystrokes (works even in input boxes that block `⌘V`) |
 | **`⌘1` – `⌘9`** | Instant Quick-Paste items #1 through #9 |
 | **`⌘C`** | Copy selected item to clipboard only (no auto-paste) |
 | **`Tab` / `⇧Tab`** *(or `⌘←`/`⌘→`)* | Cycle Categories (`All → Favorites → Work → Life → Personal → …`) |
@@ -120,7 +121,7 @@ Everything in SwiftClip is designed so your hands never leave the keyboard:
 | **`⌘E`** | Edit title, text, or categories of selected item |
 | **`⌘O`** | Open selected URL in browser or Reveal selected File in Finder |
 | **`⌘I`** | Toggle right-side Preview Inspector |
-| **`⌘⌫`** | Delete selected item |
+| **`⌘⌫`** | Delete selected item (right-click any item or `All` pill for **Delete All — Keep Favorites**, plus **`⌘Z`** instant Undo) |
 | **`⌘,`** | Open SwiftClip Settings |
 | **`Esc`** | Clear search query first, then dismiss panel |
 

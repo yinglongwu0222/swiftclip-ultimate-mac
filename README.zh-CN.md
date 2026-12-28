@@ -12,7 +12,7 @@
 
 <br />
 
-[![下载 DMG](https://img.shields.io/badge/⚡_下载_macOS_DMG-v1.1.1-0a84ff?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest)
+[![下载 DMG](https://img.shields.io/badge/⚡_下载_macOS_DMG-v1.2.0-0a84ff?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest)
 &nbsp;
 [![适用平台](https://img.shields.io/badge/Apple_Silicon-macOS_14%2B-0f172a?style=for-the-badge)](#)
 &nbsp;
@@ -55,7 +55,7 @@
 适用于 **Apple Silicon Mac**（M1 / M2 / M3 / M4 及以上），系统要求 **macOS 14 Sonoma 或更高版本**。
 
 ### 方式一：下载 DMG 直接安装 *（推荐）*
-1. 前往 [GitHub Releases](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest) 下载 `SwiftClip-1.1.1-arm64.dmg`。
+1. 前往 [GitHub Releases](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest) 下载 `SwiftClip-1.2.0-arm64.dmg`。
 2. 打开 DMG，将 **SwiftClip** 拖入 **应用程序（Applications）**。
 3. 启动 **SwiftClip**，图标会安静常驻在右上角菜单栏（不占程序坞）。
 4. 在任意应用中按下 **`⌃C`**（Control + C）即可瞬间呼出剪贴板浮窗。
@@ -106,8 +106,9 @@ open /Applications/SwiftClip.app
 | **`⌃C`** *（支持自定义）* | 在任意软件、全屏界面或桌面瞬间呼出 / 隐藏 SwiftClip |
 | **直接打字** | 立即实时模糊搜索（支持中文、英文、多词、分类名与应用名） |
 | **`↑` / `↓`** | 上下选择剪贴板条目 |
-| **`↩`（回车）** | 立即粘贴到当前光标处 |
+| **`↩`（回车）/ 双击条目** | 自动输入到当前光标所在的输入框（可在设置中切换为**单击直接输入**） |
 | **`⌥↩`（Option + 回车）** | **纯文本粘贴**（自动去除网页/文档格式） |
+| **`⇧↩`（Shift + 回车）** | **直接模拟键盘键入**（遇到禁止 `⌘V` 粘贴的表单也能直接输入） |
 | **`⌘1` – `⌘9`** | 瞬间快贴当前列表第 1–9 项 |
 | **`⌘C`** | 仅复制到系统剪贴板（不自动触发粘贴） |
 | **`Tab` / `⇧Tab`** *（或 `⌘←`/`⌘→`）* | 极速循环切换分类（全部 → 收藏 → 工作 → 生活 → 个人 → …） |
@@ -120,7 +121,7 @@ open /Applications/SwiftClip.app
 | **`⌘E`** | 编辑当前条目的标题、正文或所属分类 |
 | **`⌘O`** | 打开选中链接 / 在访达中定位选中文件 |
 | **`⌘I`** | 显示或隐藏右侧详情预览栏 |
-| **`⌘⌫`** | 删除当前选中条目 |
+| **`⌘⌫`** | 删除当前选中条目（右键菜单或右键「全部」胶囊支持**删除全部（保留收藏）**，误删可 **`⌘Z`** 一键撤销） |
 | **`⌘,`** | 打开设置窗口 |
 | **`Esc`** | 有搜索词时先清空搜索框，再次按下立即关闭浮窗 |
 

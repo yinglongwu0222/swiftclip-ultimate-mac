@@ -289,6 +289,11 @@ public enum SyncScope: String, Codable, CaseIterable, Sendable {
     case curatedOnly
 }
 
+public enum ClickToPasteMode: String, Codable, CaseIterable, Sendable {
+    case doubleClick
+    case singleClick
+}
+
 public struct HotkeyConfig: Codable, Equatable, Hashable, Sendable {
     // Carbon modifier flags
     public static let cmdFlag: UInt32 = 0x0100
@@ -374,6 +379,7 @@ public struct ClipSettings: Codable, Equatable, Sendable {
     public var hotkey: HotkeyConfig
     public var queuePasteHotkey: HotkeyConfig
     public var panelPosition: PanelPositionMode
+    public var clickToPasteMode: ClickToPasteMode
     public var autoPasteEnabled: Bool
     public var pastePlainTextByDefault: Bool
     public var historyLimit: Int
@@ -401,6 +407,7 @@ public struct ClipSettings: Codable, Equatable, Sendable {
         hotkey: HotkeyConfig = .default,
         queuePasteHotkey: HotkeyConfig = .defaultQueuePaste,
         panelPosition: PanelPositionMode = .center,
+        clickToPasteMode: ClickToPasteMode = .doubleClick,
         autoPasteEnabled: Bool = true,
         pastePlainTextByDefault: Bool = false,
         historyLimit: Int = 500,
@@ -423,6 +430,7 @@ public struct ClipSettings: Codable, Equatable, Sendable {
         self.hotkey = hotkey
         self.queuePasteHotkey = queuePasteHotkey
         self.panelPosition = panelPosition
+        self.clickToPasteMode = clickToPasteMode
         self.autoPasteEnabled = autoPasteEnabled
         self.pastePlainTextByDefault = pastePlainTextByDefault
         self.historyLimit = historyLimit
@@ -450,6 +458,7 @@ public struct ClipSettings: Codable, Equatable, Sendable {
         self.hotkey = try c.decodeIfPresent(HotkeyConfig.self, forKey: .hotkey) ?? d.hotkey
         self.queuePasteHotkey = try c.decodeIfPresent(HotkeyConfig.self, forKey: .queuePasteHotkey) ?? d.queuePasteHotkey
         self.panelPosition = try c.decodeIfPresent(PanelPositionMode.self, forKey: .panelPosition) ?? d.panelPosition
+        self.clickToPasteMode = try c.decodeIfPresent(ClickToPasteMode.self, forKey: .clickToPasteMode) ?? d.clickToPasteMode
         self.autoPasteEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoPasteEnabled) ?? d.autoPasteEnabled
         self.pastePlainTextByDefault = try c.decodeIfPresent(Bool.self, forKey: .pastePlainTextByDefault) ?? d.pastePlainTextByDefault
         self.historyLimit = try c.decodeIfPresent(Int.self, forKey: .historyLimit) ?? d.historyLimit

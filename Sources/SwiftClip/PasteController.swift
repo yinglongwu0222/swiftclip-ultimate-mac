@@ -101,7 +101,47 @@ public enum PasteController {
         keyUp.flags = .maskCommand
 
         keyDown.post(tap: .cgSessionEventTap)
-        usleep(12_000)
+        usleep(14_000)
         keyUp.post(tap: .cgSessionEventTap)
+    }
+
+    /// Directly types arbitrary Unicode text (Chinese, English, emoji, newlines) via CoreGraphics
+    /// key events — works even in web/password/form input fields that block ⌘V pasting.
+    public static func synthesizeUnicodeTyping(_ text: String) {
+        guard isAccessibilityTrusted(), !text.isEmpty else { return }
+        DispatchQueue.global(qos: .userInteractive).async {
+            guard let source = CGEventSource(stateID: .hidSystemState) else { return }
+            let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+            let lines = normalized.components(separatedBy: "\n")
+
+            for (lineIndex, line) in lines.enumerated() {
+                if !line.isEmpty {
+                    let utf16 = Array(line.utf16)
+                    let chunkSize = 16
+                    var offset = 0
+                    while offset < utf16.count {
+                        let end = min(offset + chunkSize, utf16.count)
+                        var chunk = Array(utf16[offset..<end])
+                        if let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
+                           let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false) {
+                            down.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
+                            up.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
+                            down.post(tap: .cgSessionEventTap)
+                            up.post(tap: .cgSessionEventTap)
+                        }
+                        usleep(4_000)
+                        offset = end
+                    }
+                }
+                if lineIndex < lines.count - 1 {
+                    if let retDown = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_Return), keyDown: true),
+                       let retUp = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_Return), keyDown: false) {
+                        retDown.post(tap: .cgSessionEventTap)
+                        retUp.post(tap: .cgSessionEventTap)
+                        usleep(6_000)
+                    }
+                }
+            }
+        }
     }
 }

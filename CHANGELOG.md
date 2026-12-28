@@ -2,6 +2,14 @@
 
 All notable changes to **SwiftClip** are documented in this file.
 
+## [1.2.0] — 2026-12-28
+
+### Added
+- **Zero-Conflict Double-Click & Optional Single-Click Auto-Input**: Replaced SwiftUI double-tap gesture with native click-count / interval tracking so double-clicking never conflicts with drag-to-category and selects on 1st click with 0 ms latency; added **Double-Click / Single-Click to Input** selector in Settings → General.
+- **Direct Unicode Typing (`⇧↩` / Context Menu)**: Synthesizes native CoreGraphics Unicode keystrokes (`CGEvent.keyboardSetUnicodeString`) for input fields that block `⌘V` pasting.
+- **Right-Click Delete All (Keep Favorites) & Instant Undo (`⌘Z`)**: Added **Delete All (Keep Favorites)** and **Clear Category (Keep Favorites)** directly to row & category-pill context menus — favorites and curated categories are always protected, and accidental deletes can be undone immediately with `⌘Z`.
+- **Hardened App Focus Restoration**: Always restores the previously active app with tuned 65 ms focus pacing for reliable auto-input into Chrome, WeChat, VS Code, Electron, and native apps, plus a clear Accessibility guidance toast when permission is not yet enabled.
+
 ## [1.1.1] — 2026-12-27
 
 ### Fixed

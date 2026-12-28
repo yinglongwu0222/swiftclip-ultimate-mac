@@ -269,6 +269,16 @@ public struct ClipboardPanelView: View {
                         store.selectedFilter = .all
                     }
                     .id("filter-all")
+                    .contextMenu {
+                        Button(l10n.deleteAllKeepFavorites, role: .destructive) {
+                            store.clearUnfavoritedHistory()
+                        }
+                        if store.canUndoDelete {
+                            Button("\(l10n.undoDeleteLabel) (⌘Z)") {
+                                store.undoLastDelete()
+                            }
+                        }
+                    }
 
                     CategoryPill(
                         title: l10n.filterFavorites,
@@ -301,6 +311,9 @@ public struct ClipboardPanelView: View {
                         .contextMenu {
                             Button(l10n.editCategory) {
                                 store.activeModal = .editCategory(category)
+                            }
+                            Button(l10n.deleteCategoryKeepFavorites, role: .destructive) {
+                                store.clearNonFavorited(inCategory: category.id)
                             }
                             Divider()
                             Button(l10n.deleteCategory, role: .destructive) {
@@ -366,6 +379,7 @@ public struct ClipboardPanelView: View {
                                     isSelected: store.selectedItem?.id == item.id,
                                     isHovered: hoveredItemID == item.id,
                                     isQuickTagOpen: store.quickTagItemID == item.id,
+                                    clickToPasteMode: store.settings.clickToPasteMode,
                                     categories: item.categoryIDs.compactMap { store.categoriesByID[$0] },
                                     storage: store.storage,
                                     l10n: l10n,
@@ -443,6 +457,11 @@ public struct ClipboardPanelView: View {
         Button(l10n.pastePlainText) {
             store.activateItem(item, forcePlainText: true, copyOnly: false)
         }
+        if item.kind != .image && item.kind != .file, let raw = item.text, !raw.isEmpty {
+            Button("\(l10n.typeDirectly) (⇧↩)") {
+                store.typeItemDirectly(item)
+            }
+        }
         Button(l10n.copyOnly) {
             store.activateItem(item, forcePlainText: false, copyOnly: true)
         }
@@ -507,6 +526,19 @@ public struct ClipboardPanelView: View {
         Divider()
         Button(l10n.delete, role: .destructive) {
             store.deleteItem(id: item.id)
+        }
+        if case .category(let catID) = store.selectedFilter {
+            Button(l10n.deleteCategoryKeepFavorites, role: .destructive) {
+                store.clearNonFavorited(inCategory: catID)
+            }
+        }
+        Button(l10n.deleteAllKeepFavorites, role: .destructive) {
+            store.clearUnfavoritedHistory()
+        }
+        if store.canUndoDelete {
+            Button("\(l10n.undoDeleteLabel) (⌘Z)") {
+                store.undoLastDelete()
+            }
         }
     }
 
@@ -764,6 +796,7 @@ private struct ClipRowView: View {
     let isSelected: Bool
     let isHovered: Bool
     let isQuickTagOpen: Bool
+    let clickToPasteMode: ClickToPasteMode
     let categories: [ClipCategory]
     let storage: ClipStorage
     let l10n: L10n
@@ -774,6 +807,7 @@ private struct ClipRowView: View {
     let onDelete: () -> Void
 
     @State private var thumbnail: NSImage?
+    @State private var lastClickAt: Date = .distantPast
 
     var body: some View {
         HStack(spacing: 10) {
@@ -889,11 +923,23 @@ private struct ClipRowView: View {
                 )
         )
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) {
-            onPaste()
-        }
-        .onTapGesture(count: 1) {
-            onSelect()
+        .onTapGesture {
+            if clickToPasteMode == .singleClick {
+                onSelect()
+                onPaste()
+                return
+            }
+            let now = Date()
+            let eventClickCount = NSApp.currentEvent?.clickCount ?? 1
+            let isFastSecondTap = now.timeIntervalSince(lastClickAt) <= max(0.35, NSEvent.doubleClickInterval)
+            if eventClickCount >= 2 || isFastSecondTap {
+                lastClickAt = .distantPast
+                onSelect()
+                onPaste()
+            } else {
+                lastClickAt = now
+                onSelect()
+            }
         }
         .onAppear {
             loadThumbnailIfNeeded()

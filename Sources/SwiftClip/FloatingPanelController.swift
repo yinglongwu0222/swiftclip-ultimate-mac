@@ -95,7 +95,7 @@ public final class FloatingPanelController: NSObject, NSWindowDelegate {
         panel?.orderOut(nil)
 
         if restorePreviousApp, let prev = previousFrontmostApp, !prev.isTerminated {
-            if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Bundle.main.bundleIdentifier {
+            if prev.bundleIdentifier != Bundle.main.bundleIdentifier {
                 prev.activate(options: [])
             }
         }
@@ -404,9 +404,13 @@ public final class FloatingPanelController: NSObject, NSWindowDelegate {
             return true
         }
 
-        // Return / Numpad Enter: Paste (⌥↩ = Plain Text)
+        // Return / Numpad Enter: Paste (⌥↩ = Plain Text, ⇧↩ = Direct Unicode Typing)
         if (event.keyCode == 36 || event.keyCode == 76) && !cmd {
-            store.pasteSelected(forcePlainText: opt, copyOnly: false)
+            if shift && !opt {
+                store.typeSelectedDirectly()
+            } else {
+                store.pasteSelected(forcePlainText: opt, copyOnly: false)
+            }
             return true
         }
 
@@ -437,6 +441,11 @@ public final class FloatingPanelController: NSObject, NSWindowDelegate {
             case 51: // ⌘⌫: Delete Selected
                 store.deleteSelected()
                 return true
+            case 6: // ⌘Z: Undo delete (only when search field is empty)
+                if store.searchQuery.isEmpty && store.canUndoDelete {
+                    store.undoLastDelete()
+                    return true
+                }
             case 34: // ⌘I: Toggle Preview Pane
                 store.updateSettings { $0.showPreviewPane.toggle() }
                 updatePanelSizeForPreviewToggle()
