@@ -12,7 +12,7 @@
 
 <br />
 
-[![下载 DMG](https://img.shields.io/badge/⚡_下载_macOS_DMG-v1.2.2-0a84ff?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest)
+[![下载 DMG](https://img.shields.io/badge/⚡_下载_macOS_DMG-v1.3.0-0a84ff?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest)
 &nbsp;
 [![适用平台](https://img.shields.io/badge/Apple_Silicon-macOS_14%2B-0f172a?style=for-the-badge)](#)
 &nbsp;
@@ -55,7 +55,7 @@
 适用于 **Apple Silicon Mac**（M1 / M2 / M3 / M4 及以上），系统要求 **macOS 14 Sonoma 或更高版本**。
 
 ### 方式一：下载 DMG 直接安装 *（推荐）*
-1. 前往 [GitHub Releases](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest) 下载 `SwiftClip-1.2.2-arm64.dmg`。
+1. 前往 [GitHub Releases](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest) 下载 `SwiftClip-1.3.0-arm64.dmg`。
 2. 打开 DMG，将 **SwiftClip** 拖入 **应用程序（Applications）**。
 3. 启动 **SwiftClip**，图标会安静常驻在右上角菜单栏（不占程序坞）。
 4. 在任意应用中按下 **`⌃C`**（Control + C）即可瞬间呼出剪贴板浮窗。

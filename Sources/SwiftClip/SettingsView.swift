@@ -262,6 +262,65 @@ public struct SettingsView: View {
                 }
             }
             .font(.system(size: 12.5))
+
+            // Software Update Card
+            settingsCard {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(l10n.updatesTitle)
+                                .font(.system(size: 12.5, weight: .semibold))
+                            Text(store.currentAppVersion.map { "v\($0)" } ?? "dev")
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
+                        switch store.updateStatus {
+                        case .idle:
+                            Text(l10n.updateNote)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
+                        case .checking:
+                            Text(l10n.checkingUpdates)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        case .upToDate:
+                            Text(l10n.updateUpToDate)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(Color(nsColor: .systemGreen))
+                        case .updateAvailable(let rel):
+                            Text(l10n.updateAvailableBadge(rel.version))
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Color.accentColor)
+                        case .failed(let msg):
+                            Text(msg)
+                                .font(.system(size: 11))
+                                .foregroundStyle(Color(nsColor: .systemOrange))
+                        }
+                    }
+
+                    Spacer()
+
+                    HStack(spacing: 6) {
+                        if let rel = store.availableRelease {
+                            Button(l10n.downloadUpdateLabel(rel.version)) {
+                                store.openReleasesPage()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                        }
+                        Button(store.updateStatus == .checking ? l10n.checkingUpdates : l10n.checkForUpdates) {
+                            store.checkForUpdates()
+                        }
+                        .disabled(store.updateStatus == .checking)
+                        .controlSize(.small)
+
+                        Button(l10n.openReleasesPage) {
+                            store.openReleasesPage()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+            }
         }
     }
 

@@ -276,4 +276,26 @@ public struct L10n: Equatable, Sendable {
     public func itemCountLabel(_ count: Int) -> String {
         isChinese ? "\(count) 项" : "\(count) items"
     }
+
+    // MARK: - Software Updates
+    public var updatesTitle: String { t("Software Update", "软件更新") }
+    public var checkForUpdates: String { t("Check for Updates", "检查更新") }
+    public var checkForUpdatesMenu: String { t("Check for Updates…", "检查更新…") }
+    public var checkingUpdates: String { t("Checking…", "正在检查…") }
+    public var updateUpToDate: String { t("Up to date", "已是最新") }
+    public var updateCheckFailed: String { t("Unable to reach GitHub", "暂时无法连接 GitHub") }
+    public var openReleasesPage: String { t("GitHub Releases", "GitHub 发布页") }
+    public var updateNote: String { t("Checks GitHub Releases only when you click. Download the latest DMG and drag to Applications to update.", "仅在你主动点击时检查 GitHub 发布页；发现新版后下载 DMG 拖入应用程序覆盖即可。") }
+    public func updateAvailableBadge(_ version: String) -> String {
+        isChinese ? "新版 v\(version)" : "New v\(version)"
+    }
+    public func downloadUpdateLabel(_ version: String) -> String {
+        isChinese ? "下载新版 v\(version)…" : "Download v\(version)…"
+    }
+    public func updateUpToDateToast(_ version: String) -> String {
+        isChinese ? "SwiftClip 已是最新版（v\(version)）" : "SwiftClip is up to date (v\(version))"
+    }
+    public func updateAvailableToast(_ version: String) -> String {
+        isChinese ? "发现 SwiftClip 新版 v\(version)" : "SwiftClip v\(version) is available"
+    }
 }

@@ -177,6 +177,15 @@ public final class SwiftClipAppDelegate: NSObject, NSApplicationDelegate, NSMenu
 
         menu.addItem(.separator())
 
+        let updateTitle = store.availableRelease.map { l10n.downloadUpdateLabel($0.version) } ?? l10n.checkForUpdatesMenu
+        let updateItem = NSMenuItem(
+            title: updateTitle,
+            action: #selector(menuCheckForUpdates),
+            keyEquivalent: ""
+        )
+        updateItem.target = self
+        menu.addItem(updateItem)
+
         let settingsItem = NSMenuItem(
             title: "\(l10n.settings)…",
             action: #selector(menuOpenSettings),
@@ -225,6 +234,15 @@ public final class SwiftClipAppDelegate: NSObject, NSApplicationDelegate, NSMenu
 
     @objc private func menuClearHistory() {
         store.clearUnfavoritedHistory()
+    }
+
+    @objc private func menuCheckForUpdates() {
+        if store.availableRelease != nil {
+            store.openReleasesPage()
+        } else {
+            openSettingsWindow()
+            store.checkForUpdates()
+        }
     }
 
     @objc private func menuOpenSettings() {

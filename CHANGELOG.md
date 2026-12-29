@@ -2,6 +2,14 @@
 
 All notable changes to **SwiftClip** are documented in this file.
 
+## [1.3.0] — 2026-12-29
+
+### Added
+- **On-Demand GitHub Update Checker (Opt-In, Zero Background Traffic)**:
+  - Added a zero-dependency `AppUpdateChecker` using a single `HEAD` redirect check against GitHub `/releases/latest` (bypasses GitHub API rate limits, zero response body, strict `https://github.com` path whitelist, and only runs when you explicitly click).
+  - Added **Software Update** card in **Settings → General** (displays current version, live check status, 1-click **Download vX.Y.Z…** button when newer, and direct **GitHub Releases** button) plus **Check for Updates…** in the right-click menu bar menu.
+  - Full English / Simplified Chinese localization and unit test coverage (`AppUpdateCheckerTests`).
+
 ## [1.2.2] — 2026-12-28
 
 ### Improved

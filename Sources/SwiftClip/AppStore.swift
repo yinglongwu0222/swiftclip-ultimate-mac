@@ -27,10 +27,13 @@ public final class AppStore: ObservableObject {
     public let monitor: ClipboardMonitor
     public let hotkeyManager: GlobalHotkeyManager
     public let syncCoordinator: SyncCoordinator
+    public let updateChecker = AppUpdateChecker()
 
     @Published public private(set) var snapshot: ClipStoreSnapshot
     @Published public var settings: ClipSettings
     @Published public private(set) var syncStatus: SyncStatus = .disabled
+    @Published public private(set) var updateStatus: AppUpdateStatus = .idle
+    @Published public private(set) var availableRelease: AppRelease?
     @Published public var isMonitoringPaused: Bool = false {
         didSet { monitor.isPaused = isMonitoringPaused }
     }
@@ -62,6 +65,43 @@ public final class AppStore: ObservableObject {
 
     public var canUndoDelete: Bool {
         !lastDeletedBatch.isEmpty
+    }
+
+    public var currentAppVersion: String? {
+        guard let raw = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else {
+            return nil
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    public func checkForUpdates() {
+        guard updateStatus != .checking else { return }
+        updateStatus = .checking
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let release = try await self.updateChecker.checkLatestRelease()
+                if let current = self.currentAppVersion,
+                   AppUpdateChecker.isNewer(latest: release.version, current: current) {
+                    self.availableRelease = release
+                    self.updateStatus = .updateAvailable(release)
+                    self.onShowFloatingToast?(self.l10n.updateAvailableToast(release.version))
+                } else {
+                    self.availableRelease = nil
+                    self.updateStatus = .upToDate(latestVersion: release.version)
+                    let display = self.currentAppVersion ?? release.version
+                    self.onShowFloatingToast?(self.l10n.updateUpToDateToast(display))
+                }
+            } catch {
+                self.updateStatus = .failed(self.l10n.updateCheckFailed)
+                self.onShowFloatingToast?(self.l10n.updateCheckFailed)
+            }
+        }
+    }
+
+    public func openReleasesPage() {
+        NSWorkspace.shared.open(availableRelease?.releaseURL ?? AppUpdateChecker.releasesPageURL)
     }
 
     public var onRequestHidePanel: (() -> Void)?
