@@ -2,6 +2,18 @@
 
 All notable changes to **SwiftClip** are documented in this file.
 
+## [1.3.1] — 2026-12-29
+
+### Fixed & Improved
+- **Stable Signing Requirement Across Updates**: Updated `scripts/build-app.sh` to sign ad-hoc builds with an explicit `--identifier` and stable designated requirement (`designated => identifier "dev.yinglongwu.swiftclip"`) instead of a volatile binary `cdhash`, plus optional `CODESIGN_IDENTITY` support — preventing macOS TCC from invalidating permissions on every update once authorized on v1.3.1+.
+- **Full macOS 27 Permission Adaptation**:
+  - Automatically adapts permission UI and guidance on macOS 27+ to Apple's renamed **`Privacy & Security → System & App Protection Override`** (`隐私与安全 → 系统与App保护覆盖`, explicitly distinguishing it from assistive-only **Accessibility / 无障碍** and guiding users to enable **Control Your Entire Mac and All Apps**).
+  - Updated Settings deep-links (`com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility` with legacy fallback), added a 1-click **Reveal App** button in the permission banner, and added instant zero-delay permission re-checks on `NSApplication.didBecomeActiveNotification`.
+  - Added runtime detection and 1-click System Settings shortcut for macOS 15.4+ **`Paste from Other Apps`** (`从其他App粘贴`).
+- **Polished Active Update Experience**:
+  - Menu Bar **Check for Updates…** now automatically focuses the **General** settings tab, presents a native actionable download dialog when a newer version is found, and uses longer, icon-matched floating toasts (info / success / warning) instead of a 1.15s green-checkmark-only toast.
+  - Hardened `AppUpdateChecker` against trailing slashes in redirect URLs and added automatic `GET` fallback when proxies reject `HEAD` with HTTP `405`/`403`.
+
 ## [1.3.0] — 2026-12-29
 
 ### Added

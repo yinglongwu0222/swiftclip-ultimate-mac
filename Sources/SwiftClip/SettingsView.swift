@@ -46,6 +46,9 @@ public struct SettingsView: View {
             }
         }
         .frame(width: 530, height: 520)
+        .onChange(of: store.focusGeneralTabToken) { _, _ in
+            selectedTab = .general
+        }
         .alert(l10n.clearHistory, isPresented: $showClearConfirm) {
             Button(l10n.cancel, role: .cancel) {}
             Button(l10n.delete, role: .destructive) {
@@ -83,28 +86,39 @@ public struct SettingsView: View {
     @ViewBuilder
     private func generalTab(l10n: L10n) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            // Accessibility Status Banner
-            HStack(spacing: 12) {
-                Image(systemName: store.hasAccessibilityPermission ? "checkmark.shield.fill" : "exclamationmark.triangle.fill")
-                    .font(.system(size: 18))
-                    .foregroundStyle(store.hasAccessibilityPermission ? Color(nsColor: .systemGreen) : Color(nsColor: .systemOrange))
+            // Accessibility / System & App Protection Override Status Banner
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: store.hasAccessibilityPermission ? "checkmark.shield.fill" : "exclamationmark.triangle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(store.hasAccessibilityPermission ? Color(nsColor: .systemGreen) : Color(nsColor: .systemOrange))
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(store.hasAccessibilityPermission ? l10n.accessibilityGranted : l10n.accessibilityMissing)
-                        .font(.system(size: 12.5, weight: .semibold))
-                    Text(store.hasAccessibilityPermission ? l10n.pasteBehaviorDesc : l10n.accessibilityReauthHint)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(store.hasAccessibilityPermission ? l10n.accessibilityGranted : l10n.accessibilityMissing)
+                            .font(.system(size: 12.5, weight: .semibold))
+                        Text(store.hasAccessibilityPermission ? l10n.pasteBehaviorDesc : l10n.accessibilityReauthHint)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 4)
                 }
 
-                Spacer()
-
                 if !store.hasAccessibilityPermission {
-                    Button(l10n.grantAccessButton) {
-                        store.requestAccessibilityAccess()
+                    HStack(spacing: 8) {
+                        Button(l10n.grantAccessButton) {
+                            store.requestAccessibilityAccess()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+
+                        Button(l10n.revealAppButton) {
+                            store.revealAppInFinder()
+                        }
+                        .controlSize(.small)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
+                    .padding(.leading, 30)
                 }
             }
             .padding(12)
@@ -112,6 +126,33 @@ public struct SettingsView: View {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill((store.hasAccessibilityPermission ? Color(nsColor: .systemGreen) : Color(nsColor: .systemOrange)).opacity(0.1))
             )
+
+            if store.pasteboardAccessState == .denied {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "doc.on.clipboard.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Color(nsColor: .systemOrange))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l10n.pasteboardAccessDeniedTitle)
+                            .font(.system(size: 12.5, weight: .semibold))
+                        Text(l10n.pasteboardAccessHint)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Button(l10n.openSettingsButton) {
+                        store.openPasteboardSettings()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+                .padding(12)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color(nsColor: .systemOrange).opacity(0.1))
+                )
+            }
 
             settingsCard {
                 HStack {
@@ -265,20 +306,17 @@ public struct SettingsView: View {
 
             // Software Update Card
             settingsCard {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(l10n.updatesTitle)
-                                .font(.system(size: 12.5, weight: .semibold))
-                            Text(store.currentAppVersion.map { "v\($0)" } ?? "dev")
-                                .font(.system(size: 11.5, design: .monospaced))
-                                .foregroundStyle(.secondary)
-                        }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Text(l10n.updatesTitle)
+                            .font(.system(size: 12.5, weight: .semibold))
+                        Text(store.currentAppVersion.map { "v\($0)" } ?? "dev")
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                        Spacer()
                         switch store.updateStatus {
                         case .idle:
-                            Text(l10n.updateNote)
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(.secondary)
+                            EmptyView()
                         case .checking:
                             Text(l10n.checkingUpdates)
                                 .font(.system(size: 11))
@@ -298,9 +336,12 @@ public struct SettingsView: View {
                         }
                     }
 
-                    Spacer()
+                    Text(l10n.updateNote)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         if let rel = store.availableRelease {
                             Button(l10n.downloadUpdateLabel(rel.version)) {
                                 store.openReleasesPage()
@@ -694,6 +735,26 @@ public struct SettingsView: View {
 
                         Button(l10n.clearHistory, role: .destructive) {
                             showClearConfirm = true
+                        }
+                        .controlSize(.small)
+                    }
+                }
+            }
+
+            if store.pasteboardAccessState != .unsupported {
+                settingsCard {
+                    HStack(alignment: .top, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(l10n.pasteboardAccessLabel)
+                                .font(.system(size: 12.5, weight: .medium))
+                            Text(l10n.pasteboardAccessHint)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer()
+                        Button(l10n.openSettingsButton) {
+                            store.openPasteboardSettings()
                         }
                         .controlSize(.small)
                     }

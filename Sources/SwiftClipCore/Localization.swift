@@ -2,8 +2,14 @@ import Foundation
 
 public struct L10n: Equatable, Sendable {
     public let isChinese: Bool
+    public let isMacOS27OrLater: Bool
 
-    public init(languageMode: AppLanguageMode, preferredLanguages: [String] = Locale.preferredLanguages) {
+    public init(
+        languageMode: AppLanguageMode,
+        preferredLanguages: [String] = Locale.preferredLanguages,
+        isMacOS27OrLater: Bool = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
+    ) {
+        self.isMacOS27OrLater = isMacOS27OrLater
         switch languageMode {
         case .zhHans:
             self.isChinese = true
@@ -201,7 +207,12 @@ public struct L10n: Equatable, Sendable {
     public var deleteAllKeepFavorites: String { t("Delete All (Keep Favorites)", "删除全部（保留收藏）") }
     public var deleteCategoryKeepFavorites: String { t("Clear Category (Keep Favorites)", "清空本分类（保留收藏）") }
     public var undoDeleteLabel: String { t("Undo Delete", "撤销删除") }
-    public var accessibilityHintToast: String { t("Copied · Grant Accessibility for instant auto-input", "已复制 · 开启辅助功能后即可双击自动输入") }
+    public var accessibilityHintToast: String {
+        if isMacOS27OrLater {
+            return t("Copied · Grant System & App Protection Override for auto-input", "已复制 · 在「系统与App保护覆盖」授权后即可自动输入")
+        }
+        return t("Copied · Grant Accessibility for instant auto-input", "已复制 · 开启辅助功能后即可双击自动输入")
+    }
     public func clearedHistoryToast(removed: Int, protected: Int) -> String {
         if removed == 0 {
             return isChinese
@@ -230,7 +241,12 @@ public struct L10n: Equatable, Sendable {
     public var positionNearCursor: String { t("Near Mouse Cursor", "跟随鼠标光标") }
     public var positionMenuBar: String { t("Below Menu Bar", "菜单栏下方") }
     public var pasteBehaviorLabel: String { t("Instant Auto-Paste", "选中后自动粘贴") }
-    public var pasteBehaviorDesc: String { t("Automatically pastes into the active app using macOS Accessibility.", "通过 macOS 辅助功能权限直接粘贴到当前光标处。") }
+    public var pasteBehaviorDesc: String {
+        if isMacOS27OrLater {
+            return t("Automatically pastes into the active app via macOS System & App Protection Override.", "已获得「系统与App保护覆盖」权限，选中后直接粘贴到当前光标处。")
+        }
+        return t("Automatically pastes into the active app using macOS Accessibility.", "通过 macOS 辅助功能权限直接粘贴到当前光标处。")
+    }
     public var plainTextDefaultLabel: String { t("Always Paste as Plain Text", "默认纯文本粘贴") }
     public var showPreviewLabel: String { t("Show Preview Inspector", "显示右侧预览栏") }
     public var launchAtLoginLabel: String { t("Launch at Login", "开机自动启动") }
@@ -239,10 +255,41 @@ public struct L10n: Equatable, Sendable {
     public var languageChinese: String { "简体中文" }
     public var languageEnglish: String { "English" }
 
-    public var accessibilityGranted: String { t("Accessibility Granted", "辅助功能权限已开启") }
-    public var accessibilityMissing: String { t("Accessibility Needed for Auto-Paste", "自动粘贴需要开启辅助功能权限") }
-    public var accessibilityReauthHint: String { t("After updating an ad-hoc build, remove the old SwiftClip entry with \"-\" in Accessibility, then re-add /Applications/SwiftClip.app.", "更新版本后若列表里已有旧 SwiftClip，请先选中点「-」移除，再点「+」重新勾选 /Applications/SwiftClip.app。") }
+    public var accessibilityGranted: String {
+        if isMacOS27OrLater {
+            return t("System & App Protection Override Granted", "系统与App保护覆盖权限已开启")
+        }
+        return t("Accessibility Granted", "辅助功能权限已开启")
+    }
+    public var accessibilityMissing: String {
+        if isMacOS27OrLater {
+            return t("Enable “System & App Protection Override” for Auto-Paste", "自动粘贴需要开启「系统与App保护覆盖」权限")
+        }
+        return t("Accessibility Needed for Auto-Paste", "自动粘贴需要开启辅助功能权限")
+    }
+    public var accessibilityReauthHint: String {
+        if isMacOS27OrLater {
+            return t(
+                "macOS 27 moved this from Accessibility to Privacy & Security → System & App Protection Override (not “Accessibility”). Click “+” to add SwiftClip and enable “Control Your Entire Mac and All Apps”. If updating from an older build, remove the old entry first, then re-add.",
+                "macOS 27 已将原「辅助功能」更名并移至「隐私与安全 → 系统与App保护覆盖」（注意不是「无障碍」）。若列表未显示 SwiftClip，请点「+ → 选取App…」添加并开启「控制整台Mac和所有App」；从旧版升级失效时请先点「移除访问权限」再重新添加。"
+            )
+        }
+        return t(
+            "After updating from an older build, remove the old SwiftClip entry with \"-\" in Accessibility, then re-add /Applications/SwiftClip.app.",
+            "从旧版升级后若列表里已有旧 SwiftClip，请先选中点「-」移除，再点「+」重新勾选 /Applications/SwiftClip.app。"
+        )
+    }
     public var grantAccessButton: String { t("Grant Access", "前往开启") }
+    public var revealAppButton: String { t("Reveal App", "定位应用") }
+    public var openSettingsButton: String { t("Open Settings", "打开设置") }
+    public var pasteboardAccessLabel: String { t("“Paste from Other Apps” Access", "「从其他App粘贴」权限") }
+    public var pasteboardAccessDeniedTitle: String { t("Clipboard Capture Blocked by macOS", "剪贴板读取已被系统拦截") }
+    public var pasteboardAccessHint: String {
+        t(
+            "In System Settings → Privacy & Security → Paste from Other Apps, set SwiftClip to “Always Allow” so background capture works silently.",
+            "在系统设置「隐私与安全 → 从其他App粘贴」中将 SwiftClip 设为「始终允许」，可避免后台监听剪贴板时反复弹窗或被拦截。"
+        )
+    }
 
     public var historyLimitLabel: String { t("History Retention Limit", "历史记录保留上限") }
     public var historyProtectedNote: String { t("Favorited and categorized items are never automatically pruned.", "已收藏和已分类的记录永远不会被自动清理。") }
@@ -298,4 +345,14 @@ public struct L10n: Equatable, Sendable {
     public func updateAvailableToast(_ version: String) -> String {
         isChinese ? "发现 SwiftClip 新版 v\(version)" : "SwiftClip v\(version) is available"
     }
+    public func updateAlertTitle(_ version: String) -> String {
+        isChinese ? "发现 SwiftClip 新版 v\(version)" : "SwiftClip v\(version) is Available"
+    }
+    public func updateAlertMessage(current: String?, latest: String) -> String {
+        let cur = current.map { "v\($0)" } ?? t("dev", "开发版")
+        return isChinese
+            ? "当前版本为 \(cur)，GitHub 最新版本为 v\(latest)。\n\n点击「下载新版」前往 GitHub Releases 获取 DMG 并覆盖至应用程序即可保留全部历史记录与分类。"
+            : "Current version: \(cur). Latest release on GitHub: v\(latest).\n\nClick Download to open GitHub Releases and drag the new app into Applications — your history and categories are preserved."
+    }
+    public var updateLaterButton: String { t("Later", "稍后") }
 }

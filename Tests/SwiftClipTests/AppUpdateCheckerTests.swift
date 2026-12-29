@@ -47,5 +47,20 @@ final class AppUpdateCheckerTests: XCTestCase {
             headerFields: nil
         ))
         XCTAssertEqual(AppUpdateChecker.extractRelease(from: direct)?.version, "1.4.0")
+
+        let trailingSlash = try XCTUnwrap(URL(string: "https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/tag/v1.4.1/"))
+        XCTAssertEqual(AppUpdateChecker.parseRelease(from: trailingSlash)?.version, "1.4.1")
+    }
+
+    func testMacOS27PermissionCopyUsesProtectionOverrideNaming() {
+        let zh27 = L10n(languageMode: .zhHans, isMacOS27OrLater: true)
+        XCTAssertTrue(zh27.accessibilityMissing.contains("系统与App保护覆盖"))
+        XCTAssertTrue(zh27.accessibilityReauthHint.contains("控制整台Mac和所有App"))
+
+        let en27 = L10n(languageMode: .en, isMacOS27OrLater: true)
+        XCTAssertTrue(en27.accessibilityMissing.contains("System & App Protection Override"))
+
+        let zhLegacy = L10n(languageMode: .zhHans, isMacOS27OrLater: false)
+        XCTAssertTrue(zhLegacy.accessibilityMissing.contains("辅助功能"))
     }
 }

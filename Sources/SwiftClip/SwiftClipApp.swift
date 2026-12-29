@@ -34,8 +34,11 @@ public final class SwiftClipAppDelegate: NSObject, NSApplicationDelegate, NSMenu
         store.onRequestOpenSettings = { [weak self] in
             self?.openSettingsWindow()
         }
-        store.onShowFloatingToast = { [weak self] message in
-            self?.panelController.showToast(message)
+        store.onShowFloatingToast = { [weak self] message, style, duration in
+            self?.panelController.showToast(message, style: style, duration: duration)
+        }
+        store.onShowUpdateAlert = { [weak self] release in
+            self?.presentUpdateAvailableAlert(release: release)
         }
 
         setupMenuBarItem()
@@ -240,8 +243,23 @@ public final class SwiftClipAppDelegate: NSObject, NSApplicationDelegate, NSMenu
         if store.availableRelease != nil {
             store.openReleasesPage()
         } else {
+            store.focusGeneralTabToken &+= 1
             openSettingsWindow()
             store.checkForUpdates()
+        }
+    }
+
+    private func presentUpdateAvailableAlert(release: AppRelease) {
+        let l10n = store.l10n
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = l10n.updateAlertTitle(release.version)
+        alert.informativeText = l10n.updateAlertMessage(current: store.currentAppVersion, latest: release.version)
+        alert.addButton(withTitle: l10n.downloadUpdateLabel(release.version))
+        alert.addButton(withTitle: l10n.updateLaterButton)
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            store.openReleasesPage()
         }
     }
 

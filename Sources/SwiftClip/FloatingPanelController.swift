@@ -2,6 +2,12 @@ import AppKit
 import SwiftClipCore
 import SwiftUI
 
+public enum ToastStyle: Equatable, Sendable {
+    case success
+    case info
+    case warning
+}
+
 private final class NonActivatingClipPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -118,14 +124,28 @@ public final class FloatingPanelController: NSObject, NSWindowDelegate {
         }
     }
 
-    public func showToast(_ message: String) {
+    public func showToast(_ message: String, style: ToastStyle = .success, duration: TimeInterval = 1.4) {
         toastHideWorkItem?.cancel()
+
+        let iconName: String
+        let iconColor: Color
+        switch style {
+        case .success:
+            iconName = "checkmark.circle.fill"
+            iconColor = Color(nsColor: .systemGreen)
+        case .info:
+            iconName = "arrow.down.circle.fill"
+            iconColor = Color.accentColor
+        case .warning:
+            iconName = "exclamationmark.triangle.fill"
+            iconColor = Color(nsColor: .systemOrange)
+        }
 
         let hosting = NSHostingView(
             rootView: HStack(spacing: 7) {
-                Image(systemName: "checkmark.circle.fill")
+                Image(systemName: iconName)
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color(nsColor: .systemGreen))
+                    .foregroundStyle(iconColor)
                 Text(message)
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(.primary)
@@ -193,7 +213,7 @@ public final class FloatingPanelController: NSObject, NSWindowDelegate {
             })
         }
         toastHideWorkItem = hideWork
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.15, execute: hideWork)
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: hideWork)
     }
 
     // MARK: - Panel Setup

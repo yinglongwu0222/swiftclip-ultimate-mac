@@ -38,6 +38,8 @@ public final class AppStore: ObservableObject {
         didSet { monitor.isPaused = isMonitoringPaused }
     }
     @Published public private(set) var hasAccessibilityPermission: Bool = PasteController.isAccessibilityTrusted()
+    @Published public private(set) var pasteboardAccessState: PasteboardAccessState = PasteController.pasteboardAccessState()
+    @Published public var focusGeneralTabToken: Int = 0
 
     // Panel UI State
     @Published public var searchQuery: String = "" {
@@ -75,7 +77,7 @@ public final class AppStore: ObservableObject {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    public func checkForUpdates() {
+    public func checkForUpdates(showAlertIfUpdateFound: Bool = true) {
         guard updateStatus != .checking else { return }
         updateStatus = .checking
         Task { @MainActor [weak self] in
@@ -86,16 +88,20 @@ public final class AppStore: ObservableObject {
                    AppUpdateChecker.isNewer(latest: release.version, current: current) {
                     self.availableRelease = release
                     self.updateStatus = .updateAvailable(release)
-                    self.onShowFloatingToast?(self.l10n.updateAvailableToast(release.version))
+                    if showAlertIfUpdateFound {
+                        self.onShowUpdateAlert?(release)
+                    } else {
+                        self.onShowFloatingToast?(self.l10n.updateAvailableToast(release.version), .info, 2.6)
+                    }
                 } else {
                     self.availableRelease = nil
                     self.updateStatus = .upToDate(latestVersion: release.version)
                     let display = self.currentAppVersion ?? release.version
-                    self.onShowFloatingToast?(self.l10n.updateUpToDateToast(display))
+                    self.onShowFloatingToast?(self.l10n.updateUpToDateToast(display), .success, 2.4)
                 }
             } catch {
                 self.updateStatus = .failed(self.l10n.updateCheckFailed)
-                self.onShowFloatingToast?(self.l10n.updateCheckFailed)
+                self.onShowFloatingToast?(self.l10n.updateCheckFailed, .warning, 2.6)
             }
         }
     }
@@ -107,9 +113,15 @@ public final class AppStore: ObservableObject {
     public var onRequestHidePanel: (() -> Void)?
     public var onRequestTogglePanel: (() -> Void)?
     public var onRequestOpenSettings: (() -> Void)?
-    public var onShowFloatingToast: ((String) -> Void)?
+    public var onShowFloatingToast: ((String, ToastStyle, TimeInterval) -> Void)?
+    public var onShowUpdateAlert: ((AppRelease) -> Void)?
+
+    private func showToast(_ message: String, style: ToastStyle = .success, duration: TimeInterval = 1.4) {
+        onShowFloatingToast?(message, style, duration)
+    }
 
     private var accessibilityPollTimer: Timer?
+    private var appActiveObserver: NSObjectProtocol?
     private var saveWorkItem: DispatchWorkItem?
     private var lastClickedItemID: UUID?
     private var lastClickTimestamp: Date = .distantPast
@@ -245,22 +257,51 @@ public final class AppStore: ObservableObject {
     private func startAccessibilityMonitor() {
         accessibilityPollTimer?.invalidate()
         accessibilityPollTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
-            let trusted = PasteController.isAccessibilityTrusted()
             Task { @MainActor in
-                if self?.hasAccessibilityPermission != trusted {
-                    self?.hasAccessibilityPermission = trusted
-                    self?.writeRuntimeStatusFile()
-                }
+                self?.refreshAccessibilityPermission()
+            }
+        }
+        if let appActiveObserver {
+            NotificationCenter.default.removeObserver(appActiveObserver)
+        }
+        appActiveObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshAccessibilityPermission()
             }
         }
     }
 
     public func refreshAccessibilityPermission() {
         let trusted = PasteController.isAccessibilityTrusted()
+        let pbState = PasteController.pasteboardAccessState()
+        var changed = false
         if hasAccessibilityPermission != trusted {
             hasAccessibilityPermission = trusted
+            changed = true
         }
-        writeRuntimeStatusFile()
+        if pasteboardAccessState != pbState {
+            pasteboardAccessState = pbState
+            changed = true
+        }
+        if changed {
+            writeRuntimeStatusFile()
+        }
+    }
+
+    public func openAccessibilitySettings() {
+        PasteController.openAccessibilitySettings()
+    }
+
+    public func openPasteboardSettings() {
+        PasteController.openPasteboardSettings()
+    }
+
+    public func revealAppInFinder() {
+        PasteController.revealAppInFinder()
     }
 
     private func writeRuntimeStatusFile() {
@@ -439,7 +480,7 @@ public final class AppStore: ObservableObject {
                 PasteController.synthesizeCommandV()
             }
         } else {
-            onShowFloatingToast?(l10n.ocrCopiedToast)
+            showToast(l10n.ocrCopiedToast)
         }
     }
 
@@ -488,10 +529,11 @@ public final class AppStore: ObservableObject {
             let message: String
             if !copyOnly && settings.autoPasteEnabled && !PasteController.isAccessibilityTrusted() {
                 message = l10n.accessibilityHintToast
+                showToast(message, style: .warning, duration: 2.2)
             } else {
                 message = usePlainText ? l10n.plainCopiedToast : l10n.copiedToast
+                showToast(message)
             }
-            onShowFloatingToast?(message)
         }
     }
 
@@ -529,7 +571,7 @@ public final class AppStore: ObservableObject {
         } else {
             let changeCount = PasteController.writePlainTextToPasteboard(textToType)
             monitor.suppressNextChangeCount(changeCount)
-            onShowFloatingToast?(l10n.accessibilityHintToast)
+            showToast(l10n.accessibilityHintToast, style: .warning, duration: 2.2)
         }
     }
 
@@ -549,7 +591,7 @@ public final class AppStore: ObservableObject {
                 PasteController.synthesizeCommandV()
             }
         } else {
-            onShowFloatingToast?(l10n.plainCopiedToast)
+            showToast(l10n.plainCopiedToast)
         }
     }
 
@@ -565,7 +607,7 @@ public final class AppStore: ObservableObject {
             pasteQueueIDs.remove(at: idx)
         } else {
             pasteQueueIDs.append(itemID)
-            onShowFloatingToast?(l10n.queueEnqueuedToast(pasteQueueIDs.count))
+            showToast(l10n.queueEnqueuedToast(pasteQueueIDs.count))
         }
     }
 
@@ -589,13 +631,13 @@ public final class AppStore: ObservableObject {
                 if settings.autoPasteEnabled && PasteController.isAccessibilityTrusted() {
                     DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(90)) { [weak self] in
                         guard let self else { return }
-                        self.onShowFloatingToast?(self.l10n.queuePastedRemainingToast(remaining))
+                        self.showToast(self.l10n.queuePastedRemainingToast(remaining))
                     }
                 }
                 return
             }
         }
-        onShowFloatingToast?(l10n.queueEmptyToast)
+        showToast(l10n.queueEmptyToast, style: .info)
     }
 
     public func runAutoCleanupNow() {
@@ -633,7 +675,7 @@ public final class AppStore: ObservableObject {
             snapshot.items[idx].moveToUncategorized()
         } else {
             snapshot.items[idx].moveToFavorites()
-            onShowFloatingToast?(l10n.favoritedToast())
+            showToast(l10n.favoritedToast())
         }
         if quickTagItemID == itemID {
             quickTagItemID = nil
@@ -654,7 +696,7 @@ public final class AppStore: ObservableObject {
         } else {
             snapshot.items[idx].moveToCategory(categoryID)
             if let cat = categoriesByID[categoryID] {
-                onShowFloatingToast?(l10n.categorizedToast(cat.localizedName(using: l10n)))
+                showToast(l10n.categorizedToast(cat.localizedName(using: l10n)))
             }
         }
         if quickTagItemID == itemID {
@@ -672,7 +714,7 @@ public final class AppStore: ObservableObject {
             recomputeFilteredItems(keepSelectionIfPresent: true)
         }
         if let cat = categoriesByID[categoryID] {
-            onShowFloatingToast?(l10n.categorizedToast(cat.localizedName(using: l10n)))
+            showToast(l10n.categorizedToast(cat.localizedName(using: l10n)))
         }
     }
 
@@ -683,7 +725,7 @@ public final class AppStore: ObservableObject {
             persistAndScheduleSync()
             recomputeFilteredItems(keepSelectionIfPresent: true)
         }
-        onShowFloatingToast?(l10n.favoritedToast())
+        showToast(l10n.favoritedToast())
     }
 
     public func moveItemToUncategorized(itemID: UUID) {
@@ -817,7 +859,7 @@ public final class AppStore: ObservableObject {
             persistAndScheduleSync(runBlobGC: true)
             recomputeFilteredItems(keepSelectionIfPresent: false)
         }
-        onShowFloatingToast?(l10n.clearedHistoryToast(removed: removed.count, protected: protectedCount))
+        showToast(l10n.clearedHistoryToast(removed: removed.count, protected: protectedCount))
     }
 
     public func clearNonFavorited(inCategory categoryID: UUID) {
@@ -828,7 +870,7 @@ public final class AppStore: ObservableObject {
             persistAndScheduleSync(runBlobGC: true)
             recomputeFilteredItems(keepSelectionIfPresent: false)
         }
-        onShowFloatingToast?(l10n.clearedHistoryToast(removed: removed.count, protected: protectedCount))
+        showToast(l10n.clearedHistoryToast(removed: removed.count, protected: protectedCount))
     }
 
     public func clearCurrentFilterKeepingFavorites() {
@@ -847,7 +889,7 @@ public final class AppStore: ObservableObject {
         ClipStorage.restoreClearedItems(itemsToRestore, into: &snapshot)
         persistAndScheduleSync()
         recomputeFilteredItems(keepSelectionIfPresent: true)
-        onShowFloatingToast?(l10n.restoredHistoryToast(itemsToRestore.count))
+        showToast(l10n.restoredHistoryToast(itemsToRestore.count))
     }
 
     public func openSelectedTarget() {

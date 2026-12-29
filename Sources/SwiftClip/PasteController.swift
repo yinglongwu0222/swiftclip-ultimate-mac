@@ -4,18 +4,68 @@ import Carbon
 import Foundation
 import SwiftClipCore
 
+public enum PasteboardAccessState: Equatable, Sendable {
+    case unsupported
+    case allowed
+    case askOrDefault
+    case denied
+}
+
 public enum PasteController {
+    public static var usesProtectionOverrideSettingsName: Bool {
+        ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
+    }
+
     public static func isAccessibilityTrusted() -> Bool {
         AXIsProcessTrusted()
+    }
+
+    public static func pasteboardAccessState() -> PasteboardAccessState {
+        let minVersion = OperatingSystemVersion(majorVersion: 15, minorVersion: 4, patchVersion: 0)
+        guard ProcessInfo.processInfo.isOperatingSystemAtLeast(minVersion) else {
+            return .unsupported
+        }
+        let pb = NSPasteboard.general
+        let selector = NSSelectorFromString("accessBehavior")
+        guard pb.responds(to: selector),
+              let raw = (pb.value(forKey: "accessBehavior") as? NSNumber)?.intValue else {
+            return .unsupported
+        }
+        switch raw {
+        case 2: return .allowed
+        case 3: return .denied
+        default: return .askOrDefault
+        }
     }
 
     public static func requestAccessibilityPermission() {
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         let options = [key: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
+        openAccessibilitySettings()
+    }
 
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
+    public static func openAccessibilitySettings() {
+        openPrivacyPane(anchor: "Privacy_Accessibility")
+    }
+
+    public static func openPasteboardSettings() {
+        openPrivacyPane(anchor: "Privacy_Pasteboard")
+    }
+
+    public static func revealAppInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+    }
+
+    private static func openPrivacyPane(anchor: String) {
+        let candidates = [
+            "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(anchor)",
+            "x-apple.systempreferences:com.apple.preference.security?\(anchor)"
+        ]
+        for raw in candidates {
+            if let url = URL(string: raw), NSWorkspace.shared.open(url) {
+                return
+            }
         }
     }
 

@@ -36,8 +36,24 @@ public final class AppUpdateChecker: NSObject, URLSessionTaskDelegate, @unchecke
     }
 
     public func checkLatestRelease() async throws -> AppRelease {
+        let head = try await performReleaseRequest(method: "HEAD")
+        if let release = Self.extractRelease(from: head) {
+            return release
+        }
+        // Some corporate proxies reject HTTP HEAD with 405/403; retry once with non-redirected GET (0 body on 302).
+        if head.statusCode == 405 || head.statusCode == 403 {
+            let get = try await performReleaseRequest(method: "GET")
+            if let release = Self.extractRelease(from: get) {
+                return release
+            }
+            throw Self.failure("No valid release tag found (HTTP \(get.statusCode))")
+        }
+        throw Self.failure("No valid release tag found (HTTP \(head.statusCode))")
+    }
+
+    private func performReleaseRequest(method: String) async throws -> HTTPURLResponse {
         var request = URLRequest(url: Self.latestReleaseURL)
-        request.httpMethod = "HEAD"
+        request.httpMethod = method
         request.setValue("SwiftClip", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 10
         request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -52,10 +68,7 @@ public final class AppUpdateChecker: NSObject, URLSessionTaskDelegate, @unchecke
         guard let http = response as? HTTPURLResponse else {
             throw Self.failure("Invalid response from GitHub")
         }
-        guard let release = Self.extractRelease(from: http) else {
-            throw Self.failure("No valid release tag found (HTTP \(http.statusCode))")
-        }
-        return release
+        return http
     }
 
     public func urlSession(
@@ -89,6 +102,7 @@ public final class AppUpdateChecker: NSObject, URLSessionTaskDelegate, @unchecke
             return nil
         }
         let rawTag = String(url.path.dropFirst(expectedTagPrefix.count))
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard !rawTag.isEmpty, !rawTag.contains("/") else { return nil }
         let normalized = rawTag.hasPrefix("v") || rawTag.hasPrefix("V")
             ? String(rawTag.dropFirst())

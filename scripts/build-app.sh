@@ -4,7 +4,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="SwiftClip"
 BIN_NAME="SwiftClip"
-VERSION="${VERSION:-1.3.0}"
+BUNDLE_ID="dev.yinglongwu.swiftclip"
+VERSION="${VERSION:-1.3.1}"
 DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/${APP_NAME}.app"
 CONTENTS_DIR="$APP_BUNDLE/Contents"
@@ -49,7 +50,7 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>dev.yinglongwu.swiftclip</string>
+    <string>${BUNDLE_ID}</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleLocalizations</key>
@@ -79,8 +80,16 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
 </plist>
 EOF
 
-echo "==> [4/4] Ad-hoc signing ${APP_NAME}.app..."
-codesign --force --deep --sign - "$APP_BUNDLE"
+if [[ -n "${CODESIGN_IDENTITY:-}" ]]; then
+  echo "==> [4/4] Signing ${APP_NAME}.app with identity: ${CODESIGN_IDENTITY}..."
+  codesign --force --deep --sign "$CODESIGN_IDENTITY" "$APP_BUNDLE"
+else
+  echo "==> [4/4] Ad-hoc signing ${APP_NAME}.app with stable bundle identifier requirement..."
+  codesign --force --deep --sign - \
+    --identifier "$BUNDLE_ID" \
+    -r="designated => identifier \"${BUNDLE_ID}\"" \
+    "$APP_BUNDLE"
+fi
 
 echo ""
 echo "✅ Build complete: $APP_BUNDLE"

@@ -12,7 +12,7 @@ Menu-Bar Native (`LSUIElement`) · Pure Swift 6 + AppKit + SwiftUI · iCloud Dri
 
 <br />
 
-[![Download DMG](https://img.shields.io/badge/⚡_Download_macOS_DMG-v1.3.0-0a84ff?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest)
+[![Download DMG](https://img.shields.io/badge/⚡_Download_macOS_DMG-v1.3.1-0a84ff?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest)
 &nbsp;
 [![Platform](https://img.shields.io/badge/Apple_Silicon-macOS_14%2B-0f172a?style=for-the-badge)](#)
 &nbsp;
@@ -55,13 +55,17 @@ Most clipboard managers either feel heavy (Electron/web wrappers burning hundred
 Requires an **Apple Silicon Mac** (M1 / M2 / M3 / M4+) running **macOS 14 Sonoma or later**.
 
 ### Option 1: Prebuilt DMG *(Recommended)*
-1. Download `SwiftClip-1.3.0-arm64.dmg` from [GitHub Releases](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest).
+1. Download `SwiftClip-1.3.1-arm64.dmg` from [GitHub Releases](https://github.com/yinglongwu0222/swiftclip-ultimate-mac/releases/latest).
 2. Open the DMG and drag **SwiftClip** into **Applications**.
 3. Launch **SwiftClip** from Applications or Spotlight — it lives cleanly in your macOS Menu Bar.
 4. Press **`⌃C`** *(Control + C)* anywhere to summon the clipboard HUD.
-5. *(Optional for 1-keystroke instant paste)* Click **Enable Auto-Paste** in the footer bar or open **Settings → General → Grant Access** to enable macOS **Accessibility** (`System Settings → Privacy & Security → Accessibility`). Without Accessibility, SwiftClip still works seamlessly in Copy-Only mode with an instant floating HUD toast.
+5. *(Optional for 1-keystroke instant paste)* Click **Enable Auto-Paste** in the footer bar or open **Settings → General → Grant Access**:
+   - **macOS 27+**: Apple renamed Accessibility to **`System Settings → Privacy & Security → System & App Protection Override`** *(not the assistive-only "Accessibility" pane)*. Click **`+`** to add `/Applications/SwiftClip.app` (use **Reveal App** to locate it quickly) and enable **Control Your Entire Mac and All Apps**.
+   - **macOS 14–26**: Enable SwiftClip under **`System Settings → Privacy & Security → Accessibility`**.
+   - *(macOS 15.4+)* You can also set SwiftClip to **Always Allow** under **`Privacy & Security → Paste from Other Apps`** so background clipboard capture never interrupts you.
+   - Without auto-paste permission, SwiftClip still works seamlessly in Copy-Only mode with an instant floating HUD toast.
 
-> Release bundles use ad-hoc local signing (unnotarized). If macOS Gatekeeper warns on first launch, you can inspect the full source and compile locally in seconds below.
+> Release bundles use ad-hoc signing bound to a stable bundle-identifier designated requirement (so permissions persist across future updates once authorized on v1.3.1+, or sign with your own `CODESIGN_IDENTITY`). If macOS Gatekeeper warns on first launch, you can inspect the full source and compile locally in seconds below.
 
 ### Option 2: Build & Install Locally from Source
 
